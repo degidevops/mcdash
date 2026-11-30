@@ -1,31 +1,30 @@
-# MCDash Pro Chart — Spesifikasi UI (acuan: DeepCharts)
+# MCDash Pro Chart — Spesifikasi UI (acuan: TradingView)
 
-> Dokumen rancangan untuk perombakan menyeluruh UI `/chart`. Engine chart tetap milik sendiri
-> (WebGL + Canvas 2D, TypeScript tanpa dependency). Fitur order flow (footprint dkk.) **ditunda**
-> ke tahap berikutnya; lihat bagian 9.
+> Dokumen rancangan untuk perombakan UI `/chart` dengan **TradingView sebagai acuan UI dan fitur**.
+> Engine chart **tetap milik sendiri** (WebGL2 + Canvas 2D, TypeScript tanpa dependency) — yang
+> diadopsi adalah tata letak, perilaku interaksi, hotkey, dan pola fitur TradingView.
 >
-> Status: **draf disetujui untuk dasar implementasi** — belum ada kode. Disusun 2026-11-25; keputusan hotkey,
-> penyimpanan, dan tema sudah ditetapkan (bagian 11).
+> Status: **draf disetujui untuk dasar implementasi** (keputusan pengguna, 2026-12-01).
+> Dokumen ini **menggantikan** draf sebelumnya yang beracuan DeepCharts (2026-11-25) — draf lama
+> masih tersedia di riwayat git (commit `5a90e52`). Bagian arsitektur (kernel + registry aksi +
+> layer) dari draf lama **dipertahankan** karena tidak terikat acuan UI.
+>
+> Draf DeepCharts sebagian sudah terimplementasi (commit `7ddb784` "apply patch basic deepchart ui"):
+> bottom toolbar TPO, TF pill, panel pengaturan, toolbar gambar. Semua tetap dipakai — hanya
+> **kulit dan pola interaksinya** yang dijahit ulang ke gaya TradingView.
 
 ---
 
 ## 0. Cara membaca dokumen ini
 
-DeepCharts closed source dan tidak bisa diakses langsung, jadi seluruh isi dibangun dari sumber publik.
-Setiap butir diberi penanda keyakinan:
-
 | Tanda | Arti |
 |---|---|
-| **[D]** | Terdokumentasi di sumber publik (bagian 1). Perilaku dianggap benar. |
-| **[S]** | Terbaca dari screenshot yang diberikan pengguna. Tampilan saja, bukan perilaku. |
-| **[I]** | Inferensi atau saran rancangan. Perlu keputusan atau verifikasi. |
+| **[D]** | Terdokumentasi di Charting Library docs TradingView (bagian 1). Keunggulan besar vs draf DeepCharts: Charting Library adalah engine yang sama dengan situs tradingview.com, jadi perilaku yang didokumentasikan **identik** dengan situsnya — bukan tebakan dari screenshot. |
+| **[S]** | Antarmuka situs tradingview.com yang stabil sejak lama (legend, magnet dropdown, label harga terakhir). Tampilan — verifikasi via screenshot/color picker saat implementasi. |
+| **[I]** | Inferensi / keputusan rancangan mcdash. Perlu konfirmasi bila belum disetujui. |
 
-Hal yang **tidak bisa** diketahui dari sumber publik: jarak/ukuran piksel, set ikon, font, animasi,
-kasus tepi interaksi, dan perbedaan pasti web vs desktop. Bagian itu diisi dengan keputusan rancangan
-sendiri ([I]) dan diperbaiki saat ada screenshot tambahan (bagian 11).
-
-Ketentuan: yang ditiru adalah **tata letak dan perilaku fungsional**. Ikon, logo, nama merek
-(Deep Print, Deep Sim, dst.), dan aset visual DeepCharts tidak disalin.
+Ketentuan: yang ditiru adalah **tata letak dan perilaku fungsional**. Ikon, logo, nama merek, dan
+aset visual TradingView **tidak disalin** — ikon digambar sendiri sebagai SVG minimal (bagian 9).
 
 ---
 
@@ -33,331 +32,328 @@ Ketentuan: yang ditiru adalah **tata letak dan perilaku fungsional**. Ikon, logo
 
 | ID | Sumber | Dipakai untuk |
 |---|---|---|
-| S1 | DeepChart Web Overview — helpdesk.deepcharts.com/portal/en/kb/articles/deepchart-web-overview | Kerangka layar, toolbar, drawing, menu klik kanan, pengaturan, hotkey, bar profil |
-| S2 | Price Chart – DeepCharts — helpdesk.deepcharts.com/portal/en/kb/articles/price-chart | Versi desktop: price settings, navigasi sumbu, mode kursor, drawing, template |
-| S3 | DeepGamma Web – Platform Overview — helpdesk.deepcharts.com/portal/en/kb/articles/deepgamma-web-platform-overview | Menu bar, chart type, quick bar, tab chart, indikator (desain web yang sama) |
-| S4 | Chart Window, Templates and Workspaces, Quick Chart Templates — deepcharts.com/helpcenter/article/… | Preset bawah, template vs workspace |
-| S5 | How to Change the Layout of Indicators — deepcharts.com/helpcenter/article/how-to-change-the-layout-of-indicators | Model "chart area" untuk indikator |
-| S6 | Deep Print (Footprint®) — deepcharts.com/helpcenter/article/deep-print | Struktur pengaturan footprint (bagian 9) |
-| S7 | TradingView Charting Library docs: UI elements, Toolbars — tradingview.com/charting-library-docs | Acuan struktur cadangan |
-| S8 | KLineChartQuant README — github.com/363045841/KLineChartQuant | Acuan arsitektur (state, aksi, Agent) |
-| S9 | Screenshot DeepCharts dari pengguna (ES 5 Minute, desktop) | Tampilan |
-| S10 | Ulasan proptradingvibes.com/blog/deepcharts-trading-platform | Pembeda versi web vs desktop |
-
-Catatan: S1 dan S3 menjelaskan **versi web**; S2 dan S6 **versi desktop**. Screenshot S9 tampak seperti
-desktop (preset bawah, strip DOM, ikon kiri atas). Perbedaan keduanya ditandai bila relevan.
+| D1 | Charting Library — *Keyboard shortcuts*: `tradingview.com/charting-library-docs/latest/configuration/Shortcuts.md` | Seluruh peta hotkey (chart + gambar) — dasar bagian 3.8 |
+| D2 | Charting Library — *UI elements*: `…/charting-library-docs/latest/ui_elements.md` | Peta UI resmi: top toolbar, pane, price/time scale, legend, marks, context menu, time zones, widget bar |
+| D3 | Charting Library — *Toolbars*: `…/ui_elements/Toolbars.md` | Top toolbar (Symbol Search, Indicators, Resolutions), drawing toolbar kiri, **time frame toolbar bar bawah**, widget bar kanan; tombol kustom hanya boleh di top toolbar |
+| D4 | Charting Library — *Context menu*: `…/ui_elements/context-menu.md` | Menu klik-kanan ada per target (chart, drawing, indikator, sumbu), bisa di-override |
+| D5 | Charting Library — *Featuresets*: `…/customization/Featuresets.md` | Daftar fitur bawaan yang bisa on/off — acuan cakupan fitur yang "wajar" untuk diadopsi |
+| D6 | Help Center TradingView, artikel drawing tool (mis. Trend line `support/solutions/43000518095`, Horizontal line `43000518124`) | Perilaku detail per tool gambar |
+| S7 | Situs tradingview.com (antarmuka langsung) | Legend di kiri-atas chart, dropdown magnet (off/weak/strong), label harga terakhir berwarna arah candle, countdown di label harga, "go to latest" |
+| S8 | Kondisi kode mcdash saat ini: `web/chart.html`, `web/src/chart/app.ts` (bindKeyboard ±m00230), `settings.ts`, `drawing.ts` | Tabel kesenjangan (bagian 6) dan pemetaan hotkey lama→baru (3.8) |
 
 ---
 
 ## 2. Anatomi layar
 
-Susunan target (diagram skema, bukan skala) — gabungan S9 dan S1/S3:
+Susunan target (skema, bukan skala) — mengikuti [D] D2/D3, diadaptasi untuk mcdash:
 
 ```
 ┌──────────────────────────────────────────────────────────────────────────────┐
-│ BAR ATAS     [simbol▾] [rentang▾] [timeframe▾]  [chart type] [ind] [prop] ...│  <- S1/S3/S9
+│ TOP BAR  [XAUUSD ▾]│[1m][5m][15m][1h][4h][D ▾]│[🜋 candle ▾] [f(x) indikator]  │
+│          [sumber: main▾]        [↶][↷]  [⚙] [📷] [⛶] [?]        <- D3        │
 ├──┬───────────────────────────────────────────────────────────────────────┬───┤
-│T │ O H L C  %V  ΣV  ΔV   (baris info bar di bawah kursor)               │ P │
-│O │                                                                       │ R │
-│O │                      AREA CHART  (panel harga)                        │ I │
-│L │                                                                       │ C │
-│B │                                                                       │ E │
-│A │───────────────────── pemisah panel (bisa di-drag) ───────────────────│   │
-│R │                      PANEL INDIKATOR (chart area 2..n)                │ S │
+│D │ LEGEND (kiri-atas, di dalam chart):                                   │   │
+│R │  XAUUSDT · 1h · main      O 3580.1 H .. L .. C ..  +0.42%  Vol 1.2K   │ P │
+│A │  ▤ TPO — Sesi                (👁)(⚙)(✕)   <- baris legenda per overlay│ R │
+│W │  ─ POC 3581.20 · nVAH · nVAL                                          │ I │
 │  │                                                                       │ C │
-│K │                                                                       │ A │
-│I │                                                                       │ L │
-│R ├───────────────────────────────────────────────────────────────────────┤ E │
-│I │ SUMBU WAKTU                                              [timer bar]  │   │
-├──┴───────────────────────────────────────────────────────────────────────┴───┤
-│ BAR BAWAH   [Templates] (o)preset1 (o)preset2 ...            [toggle panel]  │  <- S4/S9
+│T │                        AREA CHART (pane 0 = harga)                    │ E │
+│B │                                                                       │   │
+│A │─────────── batas pane (drag) ──────────────────────────────────────── │   │
+│R │                        PANE 1..n (indikator, opsional)                │   │
+│  ├───────────────────────────────────────────────────────────────────────┴───┤
+│  │ SUMBU WAKTU                                                               │
+├──┴───────────────────────────────────────────────────────────────────────────┤
+│ BAR BAWAH   [TPO: (●)Sesi ( )Harian ( )Mingguan] [nPOC][nVA][Huruf][Volume]  │
+│             [Live ●]          <- "time frame toolbar" ala D3, isi mcdash     │
 └──────────────────────────────────────────────────────────────────────────────┘
 ```
 
-Strip DOM/trading di kanan pada S9 **tidak** diadopsi (mcdash tidak punya eksekusi; bagian 10).
+Keputusan anatomi:
+
+- **Widget bar kanan** (Object tree, Watchlist, Details, News) hanya ada di Trading Platform
+  [D] D2 — **tidak diadopsi**. Object tree tetap dibuat, tapi sebagai **tab dalam dialog
+  Indikator** (persis seperti di situs tradingview.com) [S7].
+- **Bar bawah tetap ada**: TradingView sendiri punya *time frame toolbar* di bawah [D] D3 —
+  bar ini diisi fitur identitas mcdash (profil TPO + toggle level + Live). [I]
+- **Legend di dalam area chart** (kiri-atas) menggantikan sebagian peran info box sekarang —
+  ini elemen khas TradingView [D] D2 (ada artikel *Legend* sendiri).
 
 ---
 
 ## 3. Komponen
 
-### 3.1 Bar atas (header)
+### 3.1 Top toolbar
 
-[D] DeepChart Web memisahkan dua tingkat: **bar platform** (koneksi data, tema, pengaturan, bantuan) dan
-**toolbar chart** (S1, S3). Desktop menaruh sebagian kontrol sebagai ikon kecil kiri atas: dua-candle
-= price settings, grafik batang = indikator, kamera = screenshot (S2); [S] ketiganya cocok dengan baris
-ikon kiri atas S9, tetapi pembacaan ikon sekecil itu adalah inferensi.
+| Kontrol | Perilaku (TradingView) | Sumber | Kondisi mcdash |
+|---|---|---|---|
+| Symbol search | Klik / `Ctrl+K` / mulai mengetik → dialog cari simbol; navigasi keyboard | [D] D1 | Dropdown sumber ada; **dialog cari + quick search** belum — dibuat dengan daftar sumber terbatas (main/binance/tradingview, simbol dari config) [I] |
+| Interval | Tombol cepat `1m 5m 15m 1h 4h D` + dropdown "more"; **mengetik angka** mengganti interval (mis. `15` → 15m, `,` dialog) | [D] D1/D3 | TF pill + hotkey `1`–`6` sudah ada; tambah typing `15`/`1h`/`D` [I] |
+| Chart style | Dropdown: Candlestick, Hollow candles, Bars, Line, Area, Baseline, Heikin Ashi | [D] D2 (*Chart styles*) | Belum — hanya candle (bagian 3.6) |
+| Indicators | Dialog indikator + object tree (3.9); hotkey `/` | [D] D1 | Panel indikator sederhana sudah ada (`I`) — dirombak jadi dialog TV-style |
+| Undo/Redo | `Ctrl+Z` / `Ctrl+Y`, riwayat untuk drawing & perubahan tampilan | [D] D1 | **Belum ada** — prasyarat kernel aksi (bagian 5) |
+| Pengaturan | Gear → dialog chart settings (3.10) | [D] D2 | Panel settings sudah ada (`S`) — dirombak jadi dialog ber-tab |
+| Snapshot | Kamera → PNG (`Alt+S`) | [D] D1 | Sudah ada (export PNG) |
+| Fullscreen | `⛶`, keluar dengan `Esc` | [S7] | Belum |
+| Sumber data | **Custom button** di top toolbar: main / binance / tradingview | [D] D3 (kustom hanya di top toolbar) | Sudah ada (dropdown) — dipertahankan |
+| Go to date | `Alt+G` → lompat ke tanggal | [D] D1 | Belum (butuh indeks bar per tanggal — mudah dari `BTreeMap`) [I] |
+| Reset chart | `Alt+R` → reset viewport + skala | [D] D1 | Belum |
 
-Isi toolbar chart yang akan dibangun:
+[I] Urutan/penempatan mengikuti situs TV: kiri (simbol, interval, chart style, indikator) →
+tengah/kanan (undo/redo, gear, kamera, fullscreen). Tombol `?` (daftar shortcut) dipertahankan
+sebagai tombol terakhir.
 
-| Kontrol | Perilaku | Sumber |
+### 3.2 Legend (kiri-atas, di dalam chart)
+
+[D] D2 — TradingView punya elemen *Legend* resmi. Struktur:
+
+- **Baris simbol**: `XAUUSDT · 1h · main` + saat crosshair aktif menampilkan OHLC, perubahan %,
+  volume bar di bawah kursor (bar live → bar terakhir). Ini menggantikan info box sekarang.
+- **Baris per overlay/indikator aktif** dengan ikon hover: 👁 (tampil/sembunyi), ⚙ (pengaturan),
+  ✕ (hapus). Contoh baris mcdash: `TPO — Sesi`, `EMA 21`, `Volume`.
+- **Baris level**: POC/VAH/VAL/nPOC/nVAH/nVAL aktif dirangkum di satu baris kecil. [I]
+
+Klik judul baris = toggle tampil/sembunyi. [S7]
+
+### 3.3 Drawing toolbar (kiri)
+
+[D] D3 — drawing toolbar adalah bar kiri; **grup dengan flyout** ala TV:
+
+| Grup | Isi | Status mcdash |
 |---|---|---|
-| Simbol | Dropdown + pencarian; mengganti instrumen | [D] S1, S3 |
-| Timeframe | Dropdown/dialog; menetapkan durasi bar | [D] S1, S3 |
-| Rentang data | Jumlah hari yang dimuat ("10D" pada S9). Padanan resmi: *Days to Load* di price settings (S2). Arti "BT" **tidak terdokumentasi** | [S]+[D], BT = tidak diketahui |
-| Chart type | Candlestick, Line, OHLC (S3); gaya subgraph desktop: Line, Candlestick, OHLC, Hidden, Candlebody (S2) | [D] |
-| Indicators | Membuka panel manajer indikator (3.9) | [D] |
-| Property | Membuka dialog Price Settings (3.10) | [D] |
-| Template | Simpan/muat setelan satu chart (3.11) | [D] |
-| Watchlist | Daftar instrumen; klik memuat ke chart | [D] S1 |
-| Sync | Menyamakan simbol antar chart tersambung; timeframe tetap per chart | [D] S1 |
-| Workspace | Simpan/muat seluruh layar; ada indikator "Autosaved" | [D] S1 |
-| Layout | Membagi jendela menjadi banyak chart | [D] |
-| Full screen | Menyembunyikan chrome browser; Esc untuk keluar | [D] |
-| Screenshot | Kamera; mode: simpan otomatis / dialog simpan / salin ke clipboard / keduanya | [D] S2 |
-| Tema | Dark, Blue, Light, Deep Dark, Deep Light (web) | [D] S1 |
-| Pengaturan platform | General (ukuran teks, "geser sumbu X dan Y saat drag chart"), HotKey | [D] S1, S3 |
-| Bantuan | Diagnostik koneksi (status + ping), panduan, catatan rilis | [D] S1 |
+| Kursor | Cross (default), Pointer, Hand | Cross/select ada; Pointer & Hand belum |
+| Garis | Trend line, Ray, Extended line, **Horizontal**, **Vertical**, Cross line | Trend/H/V ada; Ray, Extended, Cross line baru |
+| Fibonacci | Retracement, (nanti: Extension, Fan) | Retracement ada |
+| Bentuk | Rectangle, Ellipse, (Parallelogram — opsional) | Rectangle ada |
+| Teks | Text, (Callout/Note — nanti) | Belum |
+| Ukur | Measure (juga `Shift`+klik) | Belum |
+| Aksi | Zoom in, Zoom out, **Magnet** (dropdown: off/weak/strong), **Stay in drawing mode**, **Lock semua gambar**, **Hide semua** (`Ctrl+Alt+H`), **Sampah** (erase all) | Delete selected + clear ada; magnet/lock/hide/stay belum |
 
-[I] Untuk mcdash: Watchlist, Layout, dan Sync menyusul di UI-5; "diagnostik koneksi" cocok dengan
-status sumber data yang sudah ada (`FeedEvent::Status`).
+[I] Ikon: digambar sendiri (SVG stroke 1.5px, grid 20×20) — meniru **bentuk visual umum**
+(klik-silang, garis miring, segitiga fib) tanpa menyalin aset TV.
 
-### 3.2 Tab chart
+### 3.4 Skala harga & waktu, navigasi
 
-[D] Tiap chart adalah tab dengan label simbol + timeframe; tombol "+" menambah chart; ada pop-out ke
-jendela baru; panel samping (T&S, trading) bisa dikunci ukurannya (S1, S3). Desktop punya dua mode:
-**Compact** (tab) dan **Group** (daftar chart dalam satu panel) (S2).
-[I] mcdash: mulai dari tab saja; pop-out lewat `window.open` ke `/chart?id=…`.
+Semua dari [D] D1/D2 kecuali ditandai lain:
 
-### 3.3 Toolbar gambar (kiri)
-
-[D] Urutan fungsi (S1): **Kursor/Crosshair/Hand → Drawing tools → Tampil/Sembunyi gambar → Magnet →
-Eraser → Chart trading ($) → Riwayat trade**. Desktop menambah **Zoom Range**, **Zoom Out**,
-**Global Viewfinder**, dan **Crosshair Window** (S2).
-[S] Pada S9 toolbar hanya berisi ikon, sempit, dengan satu ikon aktif disorot warna hijau.
-
-Item $ dan riwayat trade tidak diadopsi. [I] Tambahan: tombol **Object Tree** (lihat 3.9).
-
-### 3.4 Area chart dan elemen overlay
-
-| Elemen | Perilaku | Sumber |
+| Perilaku | Detail | mcdash |
 |---|---|---|
-| Baris info bar | O/H/L/C bar di bawah kursor; bila bar live, bar terakhir. Juga %V (variasi), ΣV (volume), ΔV (delta) | [D] S1; [S] S9 |
-| Kotak ask/bid | Dua kotak hijau/ungu menunjukkan harga ask dan bid saat ini | [D] S1 |
-| Garis harga sekarang | Aktif/nonaktif, warna, gaya, tebal; opsi "perpanjang ke kiri" | [D] S2 |
-| Label harga terakhir | Penanda di sumbu harga (kotak berwarna) | [D] S2; [S] |
-| Countdown bar | Kotak waktu sampai bar tutup; **bisa diseret** ke posisi lain | [D] S2 |
-| % Var | Kotak variasi persen dari penutupan sesi lalu; bisa diseret; warna terpisah positif/negatif | [D] S2 |
-| Garis awal sesi | Garis vertikal di awal sesi; warna/gaya/tebal diatur | [D] S2 |
-| Sesi kustom | Sorot jam sesi tertentu (zona waktu bursa), mis. sesi kas | [D] S2 |
-| Lebar candle ∝ volume | Opsional; lebar candle mengikuti volume bar | [D] S2 |
-| Warna candle ∝ delta | Opsional; butuh data delta (tahap order flow) | [D] S2 |
+| Pan | Drag area chart; `←`/`→` geser 1 bar; `Ctrl+←/→` lebih jauh | Pan ada; per-bar & Ctrl belum |
+| Zoom | Wheel = zoom waktu; `Shift`+wheel = geser waktu; `Ctrl`+wheel = zoom area fokus | Wheel ada; Shift/Ctrl wheel belum |
+| Zoom sumbu harga | Drag **sumbu harga** vertikal = zoom harga (tanpa menyentuh waktu) | Belum (Y-drag sekarang menggeser — dipertahankan sebagai mode, lihat bawah) |
+| Auto-fit harga | **Klik dua kali sumbu harga** → fit otomatis | Belum |
+| Go to latest | Tombol ⏩ muncul saat menjauh dari bar terakhir | Sudah ada (`btn-follow`) |
+| Reset | `Alt+R` reset chart; dbl-click judul? — reset skala via menu sumbu | Belum |
+| Sumbu harga — mode | Menu klik-kanan sumbu: *Auto fit*, *Log scale* `Alt+L`, *Percent* `Alt+P` (ditunda, 3.4.1), *Invert* `Alt+I`, *Lock scale* | Log/Invert/Lock belum |
+| Sumbu waktu — menu | Klik kanan: *Go to date* `Alt+G` | Belum |
+| Countdown & harga terakhir | Label harga terakhir di sumbu, kotak berwarna arah candle terakhir; countdown bar berikutnya di sumbu | Countdown sudah ada (`showCountdown`); label warna-arah disesuaikan [S7] |
+| Session break | Garis pemisah sesi (mcdash: batas sesi 6 jam / harian) — padanan *Session breaks* TV | TPO sudah punya batas periode; dipakai juga di mode non-TPO [I] |
 
-[I] Info baris: ΣV memakai volume bar; ΔV **kosong** sampai ada data trade (tahap order flow).
+**3.4.1 Keputusan skala [I]:** `Log` dan `Invert` dikerjakan (transform di `Viewport` — murah).
+`Percent scale` **ditunda** (nilai rendah untuk gold/forex single-symbol; tambah nanti bila
+diminta). Auto-fit harga dikerjakan; auto-fit waktu tidak berlaku (waktu selalu fit penuh seperti TV).
 
-### 3.5 Sumbu dan navigasi
+### 3.5 Menu klik kanan (context menu)
 
-**Sumbu X** [D] S2:
-- Scroll mouse atau drag pada sumbu waktu menggeser waktu.
-- Klik kanan sumbu → **Auto Scroll** (harga maju mengikuti bar baru).
-- Klik dua kali (atau tombol play kanan bawah) → kembali ke bar terbaru.
+[D] D4 — TV memakai context menu **per target**. Empat menu untuk mcdash:
 
-**Sumbu Y** [D] S2 — tiga mode yang dipilih lewat klik kanan:
-1. *Automatic detection*: drag di area chart pada sumbu menggeser; drag di area label harga mengubah skala.
-2. *Move axis range*: drag di mana pun pada sumbu menggeser naik-turun.
-3. *Resize axis range*: drag di mana pun pada sumbu mengubah rentang harga.
-Plus **Auto Scroll** sumbu Y (sumbu mengikuti harga bila keluar dari tampilan).
+1. **Area chart**: Reset chart · Add horizontal line di harga ini · Add vertical line di waktu ini
+   · Zoom in/out · Snapshot · Settings… · Indikator… · Shortcut…
+2. **Objek gambar**: Settings… · Clone (`Ctrl`+drag juga) · Lock · (bring to front [I]) · Delete
+3. **Sumbu harga**: Auto fit · Log scale ✓ · Invert scale ✓ · Lock scale · Reset price scale
+4. **Sumbu waktu**: Go to date… · Reset time scale
 
-Pengaturan platform [D] S1/S3: "Move X and Y axes on chart drag" (aktif secara default pada S3).
+Semua item menu = **aksi dari registry** (bagian 5) — menu hanya tampilan lain dari tombol/hotkey. [I]
 
-[I] mcdash sudah punya Y-drag dan auto-follow (Phase 2); disatukan ke tiga mode di atas dan dijadikan opsi.
+### 3.6 Chart style
 
-### 3.6 Mode kursor
+[D] D2 (*Chart styles*). Urutan prioritas implementasi:
 
-[D] S1/S2:
-
-| Mode | Fungsi | Hotkey default |
+| Gaya | Usulan fase | Catatan renderer (WebGL `candles.ts`) |
 |---|---|---|
-| Pointer | Memilih objek (default) | Alt+P |
-| Crosshair ("Scope") | Garis silang dengan label harga/waktu | Alt+C |
-| Global Viewfinder | Crosshair muncul serempak di semua chart yang menampilkan instrumen sama | — |
-| Hand | Menggeser chart ke segala arah | Alt+H |
-| Zoom Range | Klik awal dan klik akhir untuk memperbesar bagian itu | Alt+R |
-| Zoom Out | Mengembalikan zoom range | — |
-| Crosshair Window | Jendela detail: OHLC, ΣV, Σ trades bar di bawah crosshair | — |
+| Candlestick | ✅ sudah | — |
+| Hollow candles | TV-4 | Body hanya outline bila close≥open (naik); solid bila turun — varian path yang sama [I] |
+| Bars (OHLC) | TV-4 | Garis O–C + tick kiri/kanan — instancing sama [I] |
+| Line | TV-4 | Polyline close; fill opsional |
+| Area | TV-4 | Line + gradient fill ke bawah |
+| Baseline | TV-5 | Dua warna relatif harga acuan |
+| Heikin Ashi | TV-5 | Perlu rantai HA (O/H/L/C termodifikasi dari bar sebelumnya) — hitung sekali saat buffer masuk [I] |
 
-### 3.7 Drawing
+Overlay TPO tetap digambar apa pun gaya chart (TPO butuh high/low bar — semua gaya memilikinya). [I]
 
-**Daftar tool** [D] S1/S2/S3: Horizontal Line, Vertical Line, Horizontal Ray, Line, Parallel Lines,
-Rectangle, Ellipse, Text, Fibo Retracement, Fibo Projection, Fibo Fan ("Price Fan"), Volume Profile
-(rentang gambar sendiri), VWAP Anchored, Buy Calculator, Sell Calculator, Counter, Ruler.
-Yang diadopsi: semua kecuali Buy/Sell Calculator (terkait trading). [I] Tambahan: Arrow, Price Label.
+### 3.7 Interaksi objek gambar (standar TV)
 
-**Interaksi** [D] S1/S2:
-- Dibuka dari toolbar kiri **atau** klik kanan → Drawing Tools (daftar sama).
-- Klik objek untuk memilihnya; klik kanan → Settings/Property; **klik dua kali** juga membuka pengaturan.
-- Pengaturan warna/gaya; bisa **disimpan sebagai preset** lalu dipanggil lewat klik kanan → *Tool Config*.
-- Impor/ekspor anotasi ke file; bawa gambar dari chart lain.
-- Magnet/**Snap** (Ctrl+S) menempelkan titik ke harga terdekat.
-- Show/Hide semua gambar; Erase semua (Ctrl+Delete).
-- Alert pada objek gambar [D] disebut ada di S2; detailnya tidak terdokumentasi → ditunda.
+[D] D1/D6:
 
-**Hotkey tool** [D] S1/S3: Line Shift+L, Horizontal Shift+H, Parallel Shift+P, Rectangle Shift+R,
-Volume Profile Shift+V, Text Shift+T, Fibo Shift+F, Calculator Buy/Sell Shift+B/S. Tool lain (Ray, Vertical,
-Fibo Projection, Fibo Fan, VWAP, Ruler) tanpa default tapi bisa diberi hotkey sendiri.
+| Interaksi | Hotkey/gesture |
+|---|---|
+| Buat tool | `Alt+T` trend, `Alt+H` hline, `Alt+V` vline, `Alt+C` cross line, `Alt+F` fib, `Alt+Shift+R` rectangle |
+| Magnet sementara | Tahan `Ctrl` saat menggeser titik (snap ke OHLC/harga grid) |
+| Magnet permanen | Dropdown toolbar: off / weak / strong |
+| Clone | `Ctrl`+drag objek, atau `Ctrl+C`/`Ctrl+V` |
+| Multi-select | `Ctrl`+klik |
+| Batasi arah | `Shift`+drag (45° / horizontal murni) |
+| Geser objek terpilih | Panah `←→↑↓` |
+| Ukur | `Shift`+klik (ruler sementara: Δharga, Δbar, Δwaktu) |
+| Hapus terpilih | `Delete` (sudah ada) |
+| Hide/erase semua | `Ctrl+Alt+H` / tombol sampah |
+| Undo semua di atas | `Ctrl+Z` |
 
-**Keputusan mcdash:** hotkey bawaan **mengikuti DeepCharts** (Alt+P/C/H/R untuk kursor, Shift+huruf untuk tool,
-Ctrl+S/Ctrl+I/Ctrl+P/Ctrl+Delete untuk aksi umum) dan tetap bisa diubah lewat editor hotkey (Record/Clear,
-lihat [D] S1/S3). Konsekuensinya:
-- Tombol tunggal lama (`T`, `H`, `F`, `R`, `P`, `C`) **dilepas** dari tool/kursor. Fungsi lama yang tidak ada padanannya di
-  DeepCharts (mis. toggle TPO overlay yang dulu di `P`) dipindah ke kombinasi baru yang dipilih saat UI-1, dan dicatat di
-  registry aksi agar tidak bentrok.
-- Pintasan timeframe `1`–`6` dipertahankan: DeepCharts tidak punya pintasan yang bertabrakan dengan angka. [I]
-- Saat migrasi, pengguna melihat daftar pintasan lama→baru satu kali (dialog ringkas) agar tidak bingung. [I]
+Dialog **properties per objek** (klik kanan → Settings, atau klik dua kali [S7]): tab *Gaya*
+(warna, tebal, dash, latar, teks) dan *Koordinat* (titik waktu-harga, kunci). [I] Preset default
+per tool disimpan di localStorage.
 
-### 3.8 Menu klik kanan
+### 3.8 Peta hotkey — lama → baru (TradingView)
 
-[D] S1/S3 — satu menu cepat berisi, berurutan: Pointer / Crosshair / Hand → Drawing Tools (submenu)
-→ Show/hide annotations → Snap (Ctrl+S) → Erase all (Ctrl+Delete) → [trading: diabaikan] →
-Indicators (Ctrl+I) → Price Settings → Property (Ctrl+P). Desktop menambah submenu **Template**
-(Save As / Load) dan **Rebuild Chart** (muat ulang chart) (S2).
-[I] Menu klik kanan pada sumbu (3.5) dan pada objek gambar (3.7) adalah menu terpisah berbasis konteks.
+Keputusan: **hotkey mengikuti TradingView default [D] D1** untuk fungsi yang ada padanannya;
+fungsi khas mcdash (TPO dll.) memakai **tombol tunggal** karena TV tidak memakai plain-letter
+untuk aksi chart, dan mcdash **tidak** mengaktifkan "mengetik = cari simbol" (sumber simbol
+terbatas; cari simbol cukup via `Ctrl+K`). [I] — Konsekuensi: `1`–`6` untuk TF dipertahankan
+(sejalan dengan TV: digit = interval), dan plain letter bebas dipakai.
 
-### 3.9 Indikator dan "chart area"
+| Aksi | Lama | Baru (TV) | Sumber |
+|---|---|---|---|
+| TF 1m/5m/15m/1h/4h/1D | `1`–`6` | `1`–`6` (tetap) + typing `15`, `1h`, `D` | [D] D1 |
+| Trend line | `T` | `Alt+T` | [D] D1 |
+| Horizontal line | `H` | `Alt+H` | [D] D1 |
+| Vertical line | `L` | `Alt+V` | [D] D1 |
+| Cross line | — | `Alt+C` | [D] D1 |
+| Fib retracement | `F` | `Alt+F` | [D] D1 |
+| Rectangle | `R` | `Alt+Shift+R` | [D] D1 |
+| Kursor/select | `V` / `Esc` | `Esc` (tetap); pointer via toolbar | [D] D1 |
+| Measure | — | `Shift`+klik | [D] D1 |
+| Hide semua gambar | — | `Ctrl+Alt+H` | [D] D1 |
+| Undo / Redo | — | `Ctrl+Z` / `Ctrl+Y` | [D] D1 |
+| Zoom in/out | `+`/`-` | `+`/`-` (tetap); `Ctrl+↑/↓` tambahan | [D] D1 |
+| Geser chart | `←`/`→` | `←`/`→` (tetap, 1 bar); `Ctrl+←/→` | [D] D1 |
+| Ke bar terbaru | `Home` | `Home` (tetap; TV pakai tombol ⏩) | [I] |
+| Reset chart | — | `Alt+R` | [D] D1 |
+| Log / Invert skala | — | `Alt+L` / `Alt+I` | [D] D1 |
+| Go to date | — | `Alt+G` | [D] D1 |
+| Snapshot | tombol | `Alt+S` (tetap ada tombol) | [D] D1 |
+| Indikator dialog | `I` | `/` (TV) + `I` dipertahankan sebagai alias [I] | [D] D1 |
+| Quick search simbol | — | `Ctrl+K` | [D] D1 |
+| Toggle TPO profil | `P` | `P` (tetap — khas mcdash) | [I] |
+| Toggle nPOC / nVA | `N` / `A` | `N` / `A` (tetap) | [I] |
+| Panel pengaturan | `S` | `S` sementara; pindah ke dialog Settings TV-style (3.10) | [I] |
+| Daftar shortcut | `?` | `?` (tetap) | [I] |
 
-**Panel manajer** [D] S2/S3:
-- Daftar indikator aktif dengan tombol hapus (tempat sampah), sembunyikan (mata), pengaturan (roda gigi).
-- Tombol "Add indicator" membuka daftar bertab: *All*, *Technical analysis*, *Volumes* (S1) plus pencarian.
-- Urutan indikator bisa diubah dengan drag (ikon tiga garis).
+Single-letter lama (`T/H/L/F/R/V`) **dilepas dari tool** dan diberi grace period: dialog
+shortcut menampilkan pemetaan lama→baru saat pertama kali setelah update. [I] (sama seperti
+keputusan draf lama — tetap relevan).
 
-**Model chart area** [D] S5 — ini inti tata letak panel:
-- Jendela dibagi menjadi beberapa **chart area** menurut jumlah indikator: satu untuk harga, satu per indikator.
-- Setiap indikator memiliki **nomor area**; mengubah nomor memindahkan indikator ke area lain.
-- Dua indikator dengan nomor sama **digabung** dalam satu area (contoh: Price + Moving Average di area 1).
-- Batas antar area bisa di-drag untuk mengubah tinggi (S2).
+### 3.9 Dialog Indikator + Object tree
 
-[I] Rancangan mcdash: area = `PaneId` (0 = harga). Indikator punya `pane: number | 'new'`. Object tree (acuan
-TradingView, S7) menampilkan pohon: Pane → objek (seri, indikator, gambar) dengan aksi tampil/sembunyi/hapus/urutan.
+[D] D2 (artikel *Indicators*, *Object tree*); di situs TV object tree adalah tab dalam dialog
+indikator / dari legend [S7].
 
-### 3.10 Dialog Price Settings (Property)
+- **Dialog Indikator** TV-style: kolom pencarian + daftar. Isi mcdash:
+  - *TPO*: overlay TPO per profil (Sesi/Harian/Mingguan/Komposit), nPOC/nVA, Level lines (POC/VAH/VAL)
+  - *Trend*: EMA (per.), SMA (per.), Bollinger Bands (per., mult) — dihitung di klien dari bars [I]
+  - *Volume*: pane volume (sudah ada), VWAP harian (anchored per sesi/hari) [I]
+- **Object tree**: daftar pane → isi (series, indikator, gambar) dengan 👁/⚙/✕ dan drag-urutan.
+- **Pane model**: pane 0 = harga; indikator bawah masuk pane sendiri; tinggi pane drag
+  (dbl-click pane = maximize/collapse, [D] D1). [I] Renderer: pane = viewport-y sub-range;
+  layer masing-masing memakai range itu.
 
-[D] S2/S3. Grup dan isi:
+### 3.10 Dialog Chart Settings (Properties)
 
-- **General** (desktop): Days to Load; tipe parameter bar (Minute/Second/Daily/Weekly/Monthly; tipe non-waktu seperti
-  Range, Volume, Trades, Renko, Delta, Vol bars, Point & Figure butuh data tick → **ditunda**, bagian 9);
-  Param 1/2; opsi kontrak berkelanjutan (rollover); kecualikan sesi lelang.
-- **Volume/Delta**: lebar candle ∝ volume (+ % lebar maksimum); warna ∝ delta.
-- **Price Line**, **Countdown**, **% Var**, **Line Start Day**, **Custom Time Session** (lihat 3.4).
-- **General (tampilan)**: warna latar, warna border, ukuran teks, warna teks, warna harga terakhir.
-- **Grid**: aktif/nonaktif, warna, gaya (titik-titik secara default pada web).
-- **Subgraphs**: gaya candle dan label nilai (penanda harga terakhir).
-- Tombol **Save** menerapkan perubahan; desktop menambah **Save/Load template** di dialog yang sama.
+[D] D2 (Chart settings); [I] form digenerate dari skema settings (pola yang sama dengan draf lama):
 
-[I] Dialog = form generik yang dihasilkan dari skema (`SettingsSchema`), supaya dialog drawing dan indikator
-memakai komponen yang sama.
+- **Symbol / Tampilan**: chart style, warna bull/bear + wick/border, lebar body, garis & label harga
+  terakhir (warna arah), countdown, session break.
+- **Scales**: auto-fit, lock scale, log, invert, margin atas/bawah.
+- **Appearance**: latar, grid (harga/waktu, gaya titik/garis), warna crosshair, gaya label sumbu,
+  watermark "MCDASH" (sudah ada).
+- **Data**: sumber, jumlah bar history, auto-history (dari `cntBtn` sekarang — dipindah ke sini). [I]
+- **Timezone**: mengikuti config server (America/New_York) + opsi tampilan UTC/exchange. [I]
 
-### 3.11 Template dan Workspace
+Dialog menggantikan panel `cfg` sekarang; komponen form dibuat generik dari `SettingsSchema`
+sehingga dialog properties drawing (3.7) dan indikator memakai komponen yang sama. [I]
 
-[D] S4:
-- **Template** = satu chart: indikator, gaya, pengaturan. Disimpan/dimuat lewat klik kanan → Template atau tombol
-  *Templates* di bar bawah. Picker memiliki tab sumber **Local / Cloud / Shared** dengan pratinjau.
-- **Workspace** = seluruh layar: banyak chart, tab, indikator, profil. Dikelola dari panel workspace; lokal atau cloud.
-- Pada versi desktop, tata letak **tidak disimpan otomatis**; versi web menampilkan status *Autosaved* (S1).
+### 3.11 Tema
 
-**Keputusan mcdash:** `Template` dan `Workspace` berupa JSON bertipe, disimpan di **`localStorage`** terlebih dahulu
-(kunci ber-versi, mis. `mcdash.workspace.v1`, dengan `try/catch` dan cadangan bila penyimpanan kosong). Autosave bawaan.
-Penyimpanan ke server (`/api/chart-workspace`) **tidak** dikerjakan sekarang; antarmuka penyimpanan dibuat sebagai
-`WorkspaceStore` (`get/set/list/remove`) supaya backend server nanti cukup implementasi baru tanpa mengubah UI. Konsekuensi yang
-perlu diketahui: workspace tidak tersinkron antar perangkat (PC ↔ Android) sampai backend server dibuat, dan ekspor/impor
-berkas JSON disediakan sebagai jalan pindah manual. [I]
+- Default tetap **TV Dark**: latar `#131722` (sudah dipakai), panel/garis `#2a2e39`±, grid
+  `#363a45`±, teks `#d1d4dc`, teks redup `#787b86`, aksen biru TV `#2962ff`, crosshair `#9598a1`±.
+  Tanda ± = verifikasi color picker saat implementasi. [S7]
+- Candle `#26a69a`/`#ef5350` (default `settings.ts` sekarang) **memang sudah warna TV** — dipertahankan.
+- **Hilang**: pill abu terang `#C9CDD6` gaya DeepChart di header → diganti tombol ikon gelap
+  transparan dengan hover `#2a2e39` ala TV. [S7]
+- Seluruh warna lewat CSS variable. Tema Light **ditunda** (TV punya, tapi mcdash single-theme
+  dulu — tambah bila diminta). [I]
 
-### 3.12 Bar bawah — preset cepat
+### 3.12 Persistensi
 
-[D] S4: tombol *Templates* + **deretan radio** yang sekali klik menerapkan layout lengkap. Isi di DeepCharts:
-OF-VP, OF-B/A, D-VP, D-DP, D-VL, W-VP, W-DP, C-VP (+ D-VW pada web). Preset bersifat **bawaan dan tetap**, berbeda
-dari template pengguna. [S] S9 menampilkan labelnya: *Order Flow – Vol. Profile, Order Flow – Bid/Ask, Dly Vol.
-Profile, Dly Delta Profile, Dly Profile Values, Wkly Vol. Profile, Wkly Delta Profile, Comp. Vol. Profile*.
-
-[I] mcdash — bar yang sama, isi berbeda per tahap:
-- Tahap sekarang: **TPO Harian**, **TPO Mingguan**, **TPO Sesi**, **TPO Komposit**, **VWAP Harian**, **Level (POC/VAH/VAL)**.
-- Tahap order flow: tambah preset Footprint dan Volume/Delta Profile (bagian 9).
+Carry-over keputusan draf lama (tetap berlaku): semua state UI (layout, template, hotkey,
+pengaturan per tool) disimpan di **`localStorage`** dengan kunci ber-versi (`mcdash.chart.v1.*`),
+autosave, ekspor/impor JSON sebagai jalan pindah antar perangkat. Abstraksi `WorkspaceStore`
+disediakan agar sinkronisasi ke server bisa ditambah belakangan tanpa mengubah UI. [I]
 
 ---
 
-## 4. Tampilan (token visual)
+## 4. Token visual (ringkas)
 
-[S] dari S9, **perkiraan** — ambil nilai pasti dengan color picker saat implementasi:
-
-| Token | Perkiraan | Catatan |
+| Token | Nilai (TV Dark) | Catatan |
 |---|---|---|
-| `--bg` | hampir hitam (≈ `#161616`–`#1b1b1b`) | Lebih gelap dari tema #131722 yang dipakai chart sekarang |
-| `--bull` | hijau terang | Lebih cerah dari teal `#26A69A` yang ada |
-| `--bear` | **ungu**, bukan merah | Pola warna khas; konsisten dengan kotak bid ungu dan hari rugi ungu pada laporan [D] S1 |
-| `--axis-label` | abu terang, teks kecil | Label sumbu harga di kanan, waktu di bawah |
-| `--price-tag` | ungu, kotak pada sumbu | Label harga terakhir |
-| `--toolbar-icon` | abu sedang; aktif = hijau | Ikon aktif berlatar hijau pada S9 |
-| `--panel` | sedikit lebih terang dari `--bg` | Bar atas/bawah |
+| `--bg` | `#131722` | Sudah dipakai |
+| `--panel` | `#1e222d` | Toolbar, dialog |
+| `--hover` | `#2a2e39` | Hover tombol ikon |
+| `--border` | `#2a2e39` | Pemisah, outline |
+| `--grid` | `#363a45` | Garis grid (lebih redup dari sekarang) |
+| `--tx` / `--mu` | `#d1d4dc` / `#787b86` | Teks utama / redup |
+| `--accent` | `#2962ff` | Aksi aktif, tombol utama |
+| `--bull` / `--bear` | `#26a69a` / `#ef5350` | Sudah sama |
+| `--cross` | `#9598a1` | Crosshair & label sumbu |
 
-[D] Tema yang ada pada web: Dark, Blue, Light, Deep Dark, Deep Light (S1). **Keputusan mcdash:** tema bawaan **tetap tema sekarang**; skema hijau/ungu ala DeepCharts dibuat sebagai **tema terpisah** (mis. nama
-"Deep") yang dipilih lewat pengaturan tema. Seluruh warna lewat CSS variable; tema awal: Dark (sekarang), Deep (S9), Light.
-Skema candle (bull/bear) menjadi pengaturan sendiri di dalam tema, sehingga bisa dicampur. [I]
+[S7] — nilai pasti diverifikasi color picker dari screenshot saat TV-1.
 
 ---
 
-## 5. Arsitektur implementasi (acuan: KLineChartQuant, bukan engine-nya)
+## 5. Arsitektur implementasi (carry-over draf lama — tetap valid)
 
-[D] S8: Agent diperlakukan setara dengan pengguna; tool adalah **himpunan bagian dari aksi** dengan satu state dan satu
-jalur eksekusi, tanpa lapisan jembatan; state kernel tunggal (hanya aksi yang menulis, nilai turunan otomatis,
-konsumen luar hanya membaca).
-
-Rancangan mcdash (TS murni, tanpa dependency):
+Tidak berubah dari draf DeepCharts karena bagian ini tidak terikat acuan UI; ringkasan:
 
 ```
 web/src/chart/
   kernel/        signal(), computed(), effect(), batch()      # ±100–200 baris
-  state/         ChartState  (symbol, tf, chartType, viewport, cursorMode, theme, settings,
+  state/         ChartState  (symbol, tf, chartStyle, viewport, cursorMode, settings,
                               panes[], indicators[], drawings[], selection, ...)
   actions/       registry.ts + <domain>.ts                    # satu-satunya jalur menulis state
   layers/        registry.ts  (candles, volume, grid, tpo, drawings, crosshair, ...)  # z-order
-  ui/            toolbar-top, toolbar-left, toolbar-bottom, tabs, dialogs, context-menu, object-tree
-  persist/       template.ts, workspace.ts
-  agent/         tools.ts (turunan registry), client.ts (WS)
+  ui/            topbar, drawingbar, bottombar, legend, dialogs, context-menu, object-tree
+  persist/       settings.ts (ada), template.ts, workspace.ts
 ```
 
-**Aksi** — satu definisi, tiga pemakai (tombol UI, hotkey, Agent):
+Aturan inti (dari draf lama):
 
-```ts
-interface ActionDef<A = unknown> {
-  id: string;                 // mis. 'drawing.create'
-  title: string;              // untuk menu / hotkey editor
-  schema: JsonSchema;         // validasi argumen + deklarasi tool Agent
-  hotkey?: string;            // default, bisa diubah pengguna
-  run(state: ChartState, args: A): void | (() => void);  // mengembalikan undo
-  agent?: boolean;            // tampil sebagai tool Agent (default true bila aman)
-}
-```
+1. UI **tidak** menulis state langsung — semua lewat `dispatch(actionId, args)`.
+2. Setiap aksi yang mengubah tampilan mengembalikan fungsi **undo** → riwayat `Ctrl+Z/Y` otomatis.
+3. Hotkey, menu klik kanan, legend, dan dialog dibaca dari **registry yang sama** — tidak ada
+   daftar ganda yang bisa melenceng.
+4. Layer render didaftarkan dengan z-order; fitur baru = layer baru, bukan tambahan di `app.ts`.
 
-Aturan:
-1. UI **tidak** menulis state langsung; ia memanggil `dispatch(id, args)`.
-2. Setiap aksi yang mengubah tampilan mengembalikan fungsi **undo** (riwayat undo/redo bersama).
-3. Daftar tool Agent = turunan otomatis dari registry (tidak ada daftar kedua yang bisa melenceng).
-4. Hotkey, menu klik kanan, dan palet perintah dibaca dari registry yang sama.
-
-**Layer** — lapisan pewarna (candle, volume, grid, TPO, gambar, crosshair) didaftarkan dengan z-order; fitur baru berupa
-layer baru, bukan tambahan di `app.ts`. [I] Sesuai pola Scene/Layer di S8.
-
-**Agent** [I]: pemanggilan LLM terjadi di **server Rust** (kunci API tidak dikirim ke browser, sama seperti token Telegram).
-Browser mengirim teks lewat WebSocket; server membalas dengan perintah aksi (`{id, args}`) yang dijalankan
-`dispatch` di klien. Karena mcdash tidak punya eksekusi order, jangkauan Agent hanya aksi chart, dan setiap aksi bisa di-undo.
+[I] Tambahan khusus TV: item context menu dan baris legend adalah **proyeksi** dari registry
+(layer/aksi), jadi menambah indikator otomatis menambah baris legend + entri menu.
 
 ---
 
-## 6. Kesenjangan terhadap mcdash saat ini
+## 6. Kesenjangan terhadap kondisi mcdash sekarang
 
-Berdasarkan `CLAUDE.md` dan struktur `web/src/chart/` (belum diverifikasi ke seluruh isi `app.ts`, ±77 KB):
-
-| Area | Sudah ada | Kurang |
+| Area | Sudah ada | Kurang (target TV) |
 |---|---|---|
-| Chart | Candle+volume WebGL, grid, crosshair, TPO overlay, multi-TF, multi-source | Chart type lain (line/OHLC/candlebody), lebar candle ∝ volume |
-| Navigasi | Pan/zoom, Y-drag, auto-follow | Tiga mode sumbu Y, auto-scroll per sumbu, klik dua kali ke bar terbaru, Zoom Range/Zoom Out |
-| Kursor | Crosshair | Mode Pointer/Crosshair/Hand, Global Viewfinder, Crosshair Window |
-| Drawing | Trendline, HLine, Fib, Rectangle | Ray, Vertical, Parallel, Ellipse, Text, Fib Projection/Fan, Ruler, Volume Profile, VWAP Anchored; magnet; show/hide; erase; dialog pengaturan; preset *Tool Config*; impor/ekspor |
-| Indikator | — (TPO/level saja) | Panel manajer, area/pane, drag antar pane, object tree |
-| Pengaturan | `settings.ts` | Dialog Price Settings lengkap, Hotkey editor, tema |
-| Penyimpanan | localStorage (drawing, sumber) | Template, Workspace, autosave, sinkron server |
-| Layout | Satu chart | Tab, multi-chart, Sync, pop-out |
-| Bar bawah | — | Preset cepat |
-| Info | Info box OHLCV | Baris info (ΣV, ΔV), kotak countdown/%Var yang bisa diseret, garis awal sesi |
-| Arsitektur | `app.ts` monolitik | Kernel + registry aksi + registry layer |
+| Top bar | Sumber, TF pill+dropdown, indikator panel, gear, PNG, `?` | Skin gelap TV, quick search `Ctrl+K`, undo/redo, fullscreen, go-to-date, reset |
+| Legend | Info box crosshair | Legend TV di kiri-atas (baris simbol + OHLC + baris per overlay + ikon 👁⚙✕) |
+| Drawing toolbar | Select, trend, hline, vline, fib, rect; delete; clear | Grup+flyout TV, ray/extended/cross line, ellipse, text, measure, magnet, stay-in-drawing, lock, hide-all |
+| Interaksi gambar | Pilih, drag handle, delete | Properties dialog per objek, clone, multi-select, constrain, magnet, preset default per tool |
+| Undo/Redo | — | `Ctrl+Z/Y` (prasyarat kernel) |
+| Context menu | — | 4 menu per target (3.5) |
+| Skala | Pan/zoom, Y-drag, auto-follow, zoom ± | Zoom harga via sumbu, dbl-click auto-fit, log, invert, lock, reset, go-to-date, Ctrl/Shift wheel |
+| Chart style | Candlestick | Hollow, Bars, Line, Area, Baseline, Heikin Ashi |
+| Indikator | Panel TPO/nPOC/nVA/Vol; TPO overlay matang | Dialog TV + search, EMA/SMA/BB/VWAP, pane model + drag tinggi, object tree |
+| Settings | Panel `cfg` (warna, grid, countdown, volume, tpoWidth, auto-history) | Dialog ber-tab TV, skema generik, timezone |
+| Hotkey | `1-6 ? Home + - ← → P N A I S T H L F R V Esc Del` | Peta TV (3.8) + migrasi |
+| Tema | Dark #131722 + pill terang DeepChart | Token TV (bagian 4), pill → ikon gelap |
+| Persistensi | localStorage (settings, drawings per simbol, sumber) | Template, workspace, ekspor/impor, hotkey tersimpan |
 
 ---
 
@@ -365,121 +361,100 @@ Berdasarkan `CLAUDE.md` dan struktur `web/src/chart/` (belum diverifikasi ke sel
 
 | Fase | Isi | Kriteria selesai |
 |---|---|---|
-| **UI-0** | Kernel (signal), `ChartState`, registry aksi, undo/redo, tes unit | Semua perubahan state lewat `dispatch`; tes: undo/redo, validasi skema |
-| **UI-1** | Shell: bar atas, toolbar kiri, bar bawah, tab, tema (Dark, Deep, Light) + CSS variable; pindahkan kontrol lama ke registry; pemetaan hotkey baru (ikut DeepCharts) + dialog migrasi | Tampilan tema Deep setara S9; tidak ada regresi fungsi lama; tiap fungsi lama punya pintasan baru tanpa bentrok |
-| **UI-2** | Mode kursor, perilaku sumbu X/Y (3.5), zoom range, klik dua kali ke terbaru, menu klik kanan | Semua perilaku 3.5/3.6/3.8 lulus daftar periksa manual |
-| **UI-3** | Sistem drawing: daftar tool lengkap, pemilihan/edit, dialog pengaturan, preset konfigurasi, magnet, show/hide, ekspor/impor, hotkey editor | Tiap tool dapat dibuat, dipilih, diubah, dihapus, di-undo, dan bertahan saat muat ulang |
-| **UI-4** | Refactor `app.ts` menjadi registry layer; panel indikator + pane (area) + object tree | Indikator dapat dipindah/digabung antar pane; tinggi pane bisa di-drag |
-| **UI-5** | Price Settings lengkap, Template, Workspace (+autosave di `localStorage`, `WorkspaceStore` siap diganti server), multi-chart (Layout, Sync, Global Viewfinder), ekspor/impor JSON | Workspace dipulihkan persis setelah muat ulang di perangkat yang sama; berkas ekspor bisa diimpor di perangkat lain |
-| **UI-6** | Bar preset bawah (TPO/VWAP/level), palet perintah | Satu klik menerapkan layout lengkap; preset tidak menimpa template pengguna |
-| **UI-7** | Agent: endpoint WS di server, panel chat, tool dari registry | Perintah bahasa natural → aksi chart yang bisa di-undo; tidak ada aksi di luar registry |
+| **TV-0** | Kernel signal + `ChartState` + registry aksi + **undo/redo**; pindahkan seluruh mutasi state `app.ts` ke aksi; tes unit undo/validasi | Semua perubahan state lewat `dispatch`; `Ctrl+Z/Y` berfungsi untuk drawing & viewport |
+| **TV-1** | Reskin shell: top bar gelap TV (ikon, urutan TV), token visual (bagian 4), **legend** kiri-atas menggantikan info box, drawing toolbar dikelompokkan flyout, bar bawah dipertahankan; migrasi hotkey (3.8) + dialog pemetaan lama→baru | Tampilan setara situs TV dark; fungsi lama tak ada yang regresi |
+| **TV-2** | Interaksi skala & navigasi: zoom harga via sumbu, dbl-click auto-fit, log/invert/lock/reset, Ctrl+Shift wheel, panah per-bar, go-to-date, Alt+R | Daftar periksa 3.4 lulus manual |
+| **TV-3** | Context menu 4 target (3.5) — item dari registry | Semua aksi menu ada di registry; menu sumbu & objek benar per konteks |
+| **TV-4** | Sistem drawing lengkap: ray/extended/cross line, ellipse, text, measure; properties dialog per objek; magnet (Ctrl sementara + mode); clone/multi-select/constrain; lock/hide-all; preset default per tool | Tiap tool dapat dibuat/diedit/di-clone/di-lock/di-undo dan bertahan setelah reload |
+| **TV-5** | Chart style lain (hollow, bars, line, area) + baseline/Heikin Ashi bila diminta; chart style di top bar & settings | Semua gaya render 60fps pada 20k bar [I] |
+| **TV-6** | Dialog Indikator + object tree + EMA/SMA/BB/VWAP + pane model (drag tinggi, maximize) | Indikator bisa ditambah/diurut/dipindah pane; object tree akurat |
+| **TV-7** | Dialog Chart Settings ber-tab dari skema; template & workspace (localStorage + ekspor/impor); quick search `Ctrl+K` + fullscreen | Settings menggantikan panel lama; workspace pulih persis setelah reload |
+| **TV-8** | (Opsional, dari draf lama) Agent chat → aksi registry via server Rust | Perintah bahasa natural → aksi yang bisa di-undo |
 
-Urutan UI-0 → UI-1 wajib; UI-2..UI-5 bisa diurut ulang menurut prioritas.
+Urutan TV-0 → TV-1 wajib. TV-2..TV-7 dapat diurut ulang menurut prioritas; tiap fase rilis
+dalam keadaan tidak rusak (bar bawah & fitur TPO tak pernah hilang).
 
 ---
 
 ## 8. Di luar cakupan
 
-- Seluruh bagian **trading** DeepCharts: strip DOM di chart, panel order, Deep Sim (akun simulasi), pengelola risiko,
-  trade copier, riwayat trade pada chart, tab Accounts/Report. mcdash tidak punya eksekusi.
-- Replay/backtest tick. (DeepCharts web sendiri menyatakan replay belum tersedia, S1.)
-- Indikator proprietari DeepCharts dan model analisis miliknya.
-- Cloud/Shared template pada skala banyak pengguna (mcdash pengguna tunggal).
+- Seluruh fitur **trading** TV (order, posisi, Account Manager, DOM) — mcdash tidak punya eksekusi.
+- **Widget bar kanan** (Watchlist, Details, News) — Trading Platform only [D] D2; mcdash
+  single-user, sumber simbol terbatas.
+- Multiple-chart layout & sync antar chart — ditunda (bisa menyusul lewat tab, bukan grid 8 chart).
+- Bar replay — menarik dan memungkinkan (history bars ada), tapi **ditunda** sampai TV-7. [I]
+- Alerts, cloud template, berbagi layout, akun pengguna.
+- Percent scale (3.4.1) dan tema Light — ditunda, bukan dibatalkan.
 
 ---
 
-## 9. Ditunda: tahap order flow
-
-Disimpan di sini agar kerangka UI sekarang tidak perlu dirombak nanti.
-
-**Prasyarat data** [I]: `FeedEvent` saat ini tidak memiliki event trade (hanya `History`, `Live`, `Price`).
-Footprint butuh event trade dengan sisi agresor, agregator per (bar, level harga), dan backfill riwayat trade.
-Binance XAUUSDT memberi data ini; tick CFD MT5 umumnya tanpa sisi agresor. DeepCharts web sendiri menyatakan
-data CFD **tanpa volume** [D] S1, jadi delta pada XAUUSD MT5 hanya aproksimasi.
-
-**Struktur pengaturan footprint** [D] S6 (acuan untuk dialog nanti, memanfaatkan form berbasis skema dari 3.10):
-- *Typology*: tipe isi sel (Volume, Ask/Bid Split, Delta, Delta+Volume) dan mode (Profile = histogram, Box = kotak).
-- *Data*: sumber input (volume, agregat, order book, jumlah trade); filter min/maks.
-- *Tick grouping*: otomatis/manual, faktor, mode tetap atau berdasar open/close.
-- *Plot*: lebar penanda, gaya bar (Bar/Body), perataan, tepi luar; latar (mode warna: None/Fixed/Fading/More Colors; dasar
-  perhitungan warna: Volume, Delta, Imbalance, Dominant Volume, Dominant Volume Delta); border, opacity; teks (ukuran,
-  format Automatic/Normal/K, ukuran dinamis, tampilkan nol).
-- *Imbalance*: ambang selisih volume minimum, sertakan nol, warnai sisi dominan saja.
-- Blok opsional: **POC** (volume dan delta, dengan minimum delta), **Value Area** (% dan sorotan), **Single Print**,
-  **Ratio** bid/ask, **Vol Cluster**, **Pull Back**, **alert** (suara, pesan, volume minimum).
-- **Multi-kolom**: sampai empat footprint berdampingan dalam satu bar, masing-masing dikonfigurasi sendiri.
-
-**Empat mode tampilan** footprint yang diganti sekali klik: Classic, Orderflow Profile, Delta Profile, Big Trades [D].
-Bar preset (3.12) dan jenis bar non-waktu (Range, Volume, Trades, Renko, Delta, Vol bars, P&F) menunggu data tick.
-
----
-
-## 10. Risiko dan batasan
+## 9. Risiko dan batasan
 
 | Risiko | Mitigasi |
 |---|---|
-| Tampilan tidak mirip karena hanya mengandalkan dokumentasi dan satu screenshot | Kumpulkan screenshot per keadaan (bagian 11); sampling warna dari gambar asli |
-| Perilaku web ≠ desktop pada beberapa hal | Dokumen menandai sumber; keputusan akhir mengikuti kebutuhan mcdash |
-| Refactor `app.ts` memecah fitur lama | UI-1 memindahkan fungsi lama ke registry **sebelum** menambah fitur; tes regresi manual per fase |
-| Pelanggaran kekayaan intelektual | Tidak menyalin ikon/logo/nama merek; hanya tata letak fungsional |
-| Agent memanggil aksi tak diinginkan | Hanya aksi registry; skema divalidasi; semua bisa di-undo; panggilan LLM di server |
+| Meniru UI terlalu jauh sampai menyentuh aset/merek TV | Hanya tata letak & perilaku fungsional; ikon SVG digambar sendiri; tanpa font/logo/aset TV |
+| Refactor `app.ts` (±2.6k baris, monolitik) memecah fitur lama | TV-0 memindahkan mutasi ke registry **sebelum** mengubah tampilan; checklist regresi per fase (TPO, nPOC/nVA, multi-source, drawing, export) |
+| Scope terlalu besar (9 fase) | Fase kecil-kecil yang masing-masing rilis; bar bawah + TPO tak pernah hilang |
+| Hotkey membingungkan pengguna lama | Dialog pemetaan lama→baru sekali tampil; single-letter khas mcdash dipertahankan |
+| Perilaku situs TV berubah | Acuan utama adalah Charting Library docs [D] yang stabil dan berversi |
 
 ---
 
-## 11. Keputusan dan data tambahan
+## 10. Keputusan dan hal terbuka
 
-**Keputusan yang sudah ditetapkan (2026-11-25):**
+**Keputusan yang sudah ditetapkan:**
 
-| # | Keputusan | Dampak pada dokumen |
+| # | Keputusan | Tanggal |
 |---|---|---|
-| 1 | Hotkey bawaan **mengikuti DeepCharts** | 3.7, UI-1, Lampiran A |
-| 2 | Workspace/template disimpan di **`localStorage`** dulu | 3.11, UI-5 |
-| 3 | Hijau/ungu ala DeepCharts sebagai **tema terpisah**, bukan default | 4, UI-1 |
+| 1 | Acuan UI & fitur **TradingView** (menggantikan DeepCharts); engine tetap custom, zero-dependency | 2026-12-01 |
+| 2 | Hotkey default **mengikuti TradingView**; plain-letter khas mcdash (`P/N/A/I/S/1-6`) dipertahankan | 2026-12-01 |
+| 3 | Tema default **TV Dark** (`#131722` — sudah dipakai); Light ditunda | 2026-12-01 |
+| 4 | Bar bawah dipertahankan untuk TPO preset (padanan *time frame toolbar* TV) | 2026-12-01 |
+| 5 | Persistensi localStorage + ekspor/impor JSON (carry-over draf lama) | 2026-12-01 |
+| 6 | Percent scale & bar replay **ditunda**; log/invert dikerjakan | 2026-12-01 |
 
-**Yang masih terbuka:**
-- Kombinasi tombol baru untuk fungsi lama yang tidak ada padanannya di DeepCharts (toggle TPO overlay, dsb.) — dipilih saat UI-1.
-- Nama tema ("Deep") dan apakah tema Light dikerjakan di UI-1 atau ditunda.
+**Terbuka (perlu keputusan saat fase terkait):**
 
-**Screenshot yang paling membantu** (tiap keadaan, bukan hanya layar penuh):
-- Menu klik kanan di area chart, di sumbu Y, dan di sebuah objek gambar.
-- Dialog daftar indikator dan dialog pengaturan satu indikator.
-- Dialog pengaturan drawing (mis. Fibo atau Rectangle).
-- Dialog Price Settings.
-- Picker Template (Local/Cloud/Shared) dan panel Workspace.
-- Toolbar kiri dengan submenu Drawing Tools terbuka.
-
-Sumber publik tidak menjangkau bagian-bagian ini secara visual; dokumen akan diperbarui bila ada tambahan.
+- Ikon: SVG buatan sendiri saja, atau tambah icon set terbuka (mis. tabler/lucide) sebagai dev-dependency build-time? [I]
+- Heikin Ashi & Baseline: kerjakan di TV-5 atau tunda? (3.6)
+- Pane indikator: berapa maksimum pane (usul: 3)? [I]
+- Agent (TV-8): tetap masuk roadmap atau dikeluarkan dari dokumen ini?
 
 ---
 
 ## Lampiran A — Daftar awal aksi (registry)
 
-| ID | Keterangan | Hotkey (default) | Agent |
-|---|---|---|---|
-| `chart.setSymbol` | Ganti simbol/sumber | — | ya |
-| `chart.setTimeframe` | Ganti timeframe | `1`–`6` (dipertahankan) | ya |
-| `chart.setType` | Candle / Line / OHLC / Candlebody | — | ya |
-| `view.scrollToLatest` | Kembali ke bar terbaru | Home | ya |
-| `view.setAutoScroll` | Auto-scroll X / Y | — | ya |
-| `view.zoomRange` / `view.zoomOut` | Zoom rentang | Alt+R | ya |
-| `view.setAxisMode` | Deteksi otomatis / geser / skala | — | ya |
-| `cursor.setMode` | Pointer / Crosshair / Hand | Alt+P / C / H | ya |
-| `drawing.create` | Buat objek (jenis + titik + gaya) | Shift+L/H/P/R/V/T/F (lihat 3.7) | ya |
-| `drawing.update` / `drawing.delete` | Ubah/hapus | Delete | ya |
-| `drawing.setVisible` / `drawing.clear` | Tampil-sembunyi / hapus semua | Ctrl+Delete | ya |
-| `drawing.setMagnet` | Snap ke harga | Ctrl+S | ya |
-| `drawing.saveToolConfig` / `drawing.applyToolConfig` | Preset gaya | — | ya |
-| `indicator.add` / `indicator.remove` | Tambah/hapus | Ctrl+I | ya |
-| `indicator.setVisible` / `indicator.setPane` / `indicator.update` | Tampil, pindah pane, ubah setelan | — | ya |
-| `settings.update` | Price settings (grid, garis harga, countdown, …) | Ctrl+P | ya |
-| `theme.set` | Tema | — | ya |
-| `template.save` / `template.load` | Satu chart | — | ya |
-| `workspace.save` / `workspace.load` | Seluruh layar | — | ya |
-| `layout.set` / `sync.set` | Multi-chart | — | ya |
-| `preset.apply` | Preset bar bawah | — | ya |
-| `screenshot.take` | Tangkap layar | — | tidak |
-| `history.undo` / `history.redo` | Undo/redo | Ctrl+Z / Ctrl+Shift+Z | tidak |
+| ID | Keterangan | Hotkey default |
+|---|---|---|
+| `chart.setSymbol` | Ganti simbol/sumber (dialog `Ctrl+K`) | `Ctrl+K` |
+| `chart.setInterval` | Ganti TF | `1`–`6`, typing `15`/`1h`/`D` |
+| `chart.setStyle` | Candle/Hollow/Bars/Line/Area/… | — |
+| `view.scrollOneBar` | Geser 1 bar | `←` / `→` |
+| `view.scrollFar` | Geser jauh | `Ctrl+←/→` |
+| `view.zoomIn` / `view.zoomOut` | Zoom | `+`/`-`, `Ctrl+↑/↓` |
+| `view.scrollToLatest` | Ke bar terbaru | `Home` |
+| `view.goToDate` | Lompat ke tanggal | `Alt+G` |
+| `view.resetChart` | Reset viewport+skala | `Alt+R` |
+| `price.fit` | Auto-fit harga | dbl-click sumbu |
+| `price.setScale` | Log/Invert/Lock | `Alt+L` / `Alt+I` / — |
+| `drawing.create` | Buat objek (jenis+titik+gaya) | `Alt+T/H/V/C/F`, `Alt+Shift+R` |
+| `drawing.update` / `drawing.delete` | Ubah/hapus | `Delete` |
+| `drawing.clone` / `drawing.copy` / `drawing.paste` | Duplikasi | `Ctrl`+drag, `Ctrl+C/V` |
+| `drawing.move` | Geser objek terpilih | `←→↑↓` |
+| `drawing.selectAll` / `drawing.lockAll` / `drawing.hideAll` / `drawing.eraseAll` | Aksi massal | `Ctrl+Klik` / — / `Ctrl+Alt+H` / — |
+| `drawing.setMagnet` | Off/weak/strong (atau sementara `Ctrl`) | — |
+| `measure.toggle` | Ruler | `Shift`+klik |
+| `indicator.openDialog` / `indicator.add` / `indicator.remove` / `indicator.setVisible` / `indicator.setPane` | Indikator & object tree | `/` (+`I` alias) |
+| `settings.open` / `settings.update` | Dialog chart settings | `S` |
+| `theme.set` | Tema | — |
+| `template.save` / `template.load` / `workspace.save` / `workspace.load` | Persistensi | — |
+| `snapshot.take` | PNG | `Alt+S` |
+| `fullscreen.toggle` | Layar penuh | — |
+| `tpo.toggleProfile` / `tpo.toggleNPOC` / `tpo.toggleNVA` / `volume.toggle` | Khas mcdash | `P` / `N` / `A` |
+| `history.undo` / `history.redo` | Undo/redo global | `Ctrl+Z` / `Ctrl+Y` |
+| `shortcuts.show` | Daftar shortcut + migrasi | `?` |
 
 ---
 
-*Akhir dokumen. Setelah ditinjau, lokasi yang disarankan: `.agents/docs/ui-proposal.md` (berdampingan dengan `chart-proposal.md`).*
+*Akhir dokumen. Lokasi: `.agents/docs/ui-proposal.md` (berdampingan dengan `chart-proposal.md`).
+Draf DeepCharts lama tersedia di riwayat git (commit `5a90e52`).*

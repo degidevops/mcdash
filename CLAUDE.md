@@ -152,6 +152,12 @@ crates/server/src/app.rs    # Expose bars ke Shared state
 
 ---
 
+## Status Berikutnya: M4 — UI/UX Chart ala TradingView
+**Acuan UI berubah**: UI & fitur `/chart` mengikuti **TradingView** (bukan DeepCharts lagi).
+Engine tetap custom WebGL2 + Canvas 2D, zero-dependency.
+**BACA PROPOSAL**: `.agents/docs/ui-proposal.md` (versi TradingView, disetujui 2026-12-01) — fase TV-0..TV-8; prasyarat TV-0 (kernel aksi + undo/redo).
+Draf DeepCharts lama hanya di riwayat git (commit `5a90e52`).
+
 ## Data Kunci
 
 | Key | Value |
