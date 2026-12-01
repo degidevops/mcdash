@@ -9,7 +9,7 @@
 
 - **Bahasa respons**: Selalu dalam Bahasa Indonesia
 - **Build**: `cargo build --release --bin mcdash`
-- **Test**: `cargo test --release` (76 tests harus passing semua)
+- **Test**: `cargo test --release` (87 tests harus passing semua) + `cd web && npm test` (16 tes unit frontend: kernel signal + registry aksi/undo-redo halaman /chart)
 - **Push**: `git push origin main` (credential store sudah dikonfigurasi)
 - **Environment**: Termux ARM64 (Android), Rust + TypeScript
 - **Zero dependency**: Frontend murni TypeScript tanpa React/Vue/library external
@@ -75,8 +75,14 @@ mcdash/
 │   │   ├── history.ts      # Historical analysis per profil
 │   │   ├── morph.ts        # DOM diffing (innerHTML replacement)
 │   │   ├── types.ts        # Type helpers, ORDER, NAME, KEYS
-│   │   └── gen/            # Auto-generated dari Rust (ts-rs): Frame.ts, Snap.ts, dll
-│   └── dist/               # Compiled JS output
+│   │   ├── gen/            # Auto-generated dari Rust (ts-rs): Frame.ts, Snap.ts, dll
+│   │   └── chart/          # Halaman /chart (TV-0 selesai 2026-12-02):
+│   │       ├── app.ts          # ChartApp — SEMUA mutasi state via dispatch()
+│   │       ├── kernel/signal.ts    # signal/computed/effect/batch (tanpa DOM)
+│   │       ├── state/          # chart-state.ts (semua sinyal) + settings-schema.ts (validasi, node-safe)
+│   │       ├── actions/        # registry.ts (dispatch+History undo/redo) + view/drawing/chart actions
+│   │       └── ...             # viewport, panzoom (kirim ViewIntent), drawing, tpo, renderer, client
+│   └── dist/               # Compiled JS output (build script membersihkan dist dulu; nama file WAJIB lowercase — server hanya melayani [a-z0-9_/-]+.js)
 └── tests/                  # JSON fixtures untuk golden tests
 ```
 
@@ -157,6 +163,16 @@ crates/server/src/app.rs    # Expose bars ke Shared state
 Engine tetap custom WebGL2 + Canvas 2D, zero-dependency.
 **BACA PROPOSAL**: `.agents/docs/ui-proposal.md` (versi TradingView, disetujui 2026-12-01) — fase TV-0..TV-8; prasyarat TV-0 (kernel aksi + undo/redo).
 Draf DeepCharts lama hanya di riwayat git (commit `5a90e52`).
+
+### ✅ SELESAI (fase TV-0, 2026-12-02) — Kernel aksi + undo/redo
+- `web/src/chart/kernel/signal.ts`: `signal/computed/effect/batch`, tanpa DOM.
+- `web/src/chart/state/chart-state.ts` + `settings-schema.ts`: semua sinyal state chart (symbol, tf, source, viewport, tool, seleksi, settings, flag TPO) + skema validasi settings (node-safe, tanpa localStorage).
+- `web/src/chart/actions/`: `registry.ts` (`dispatch(id, args, {record, group})` sebagai SATU-SATUNYA jalur mutasi state + `History` undo/redo limit 100 dengan pengelompokan gesture), `view.ts`, `drawing.ts`, `chart.ts` (validasi via `sanitizeSetting` & daftar TF/count).
+- `app.ts` & `panzoom.ts` dimigrasi: PanZoom tidak memutasi `Viewport` lagi, hanya mengirim `ViewIntent` → `onViewIntent` menerjemahkannya ke `dispatch`; wheel/gesture digabung per grup (wheel: debounce 250ms; drag: `beginGroup('drag')`).
+- Undo/redo: `Ctrl+Z`, `Ctrl+Shift+Z`/`Ctrl+Y` — berlaku untuk drawing (add/hapus/drag) dan viewport (pan/zoom/reset-to-live).
+- Tes: `cd web && npm test` → 16 tes pass (`web/test/kernel.test.mjs`, `web/test/actions.test.mjs`, memakai `ActionApi` palsu dengan `Viewport`/`DrawingStore` asli).
+- Catatan operasional: nama file baru di `web/src/chart/**` WAJIB lowercase (server hanya menyajikan `[a-z0-9_/-]+\.js`); `npm run build` kini membersihkan `dist/` sebelum compile.
+- Berikutnya: **TV-1** — reskin shell ala TradingView (lihat tabel fase di ui-proposal.md §7).
 
 ## Data Kunci
 

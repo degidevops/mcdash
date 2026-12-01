@@ -5,6 +5,8 @@
 > diadopsi adalah tata letak, perilaku interaksi, hotkey, dan pola fitur TradingView.
 >
 > Status: **draf disetujui untuk dasar implementasi** (keputusan pengguna, 2026-12-01).
+> **TV-0 ✅ SELESAI (2026-12-02)** — kernel signal + registry aksi + undo/redo; semua mutasi state
+> lewat `dispatch()`; tes unit 16 pass (`cd web && npm test`). Lihat ringkasan di `CLAUDE.md` (M4).
 > Dokumen ini **menggantikan** draf sebelumnya yang beracuan DeepCharts (2026-11-25) — draf lama
 > masih tersedia di riwayat git (commit `5a90e52`). Bagian arsitektur (kernel + registry aksi +
 > layer) dari draf lama **dipertahankan** karena tidak terikat acuan UI.
@@ -361,7 +363,7 @@ Aturan inti (dari draf lama):
 
 | Fase | Isi | Kriteria selesai |
 |---|---|---|
-| **TV-0** | Kernel signal + `ChartState` + registry aksi + **undo/redo**; pindahkan seluruh mutasi state `app.ts` ke aksi; tes unit undo/validasi | Semua perubahan state lewat `dispatch`; `Ctrl+Z/Y` berfungsi untuk drawing & viewport |
+| **TV-0** ✅ SELESAI 2026-12-02 | Kernel signal + `ChartState` + registry aksi + **undo/redo**; pindahkan seluruh mutasi state `app.ts` ke aksi; tes unit undo/validasi | **TERPENUHI**: semua perubahan state lewat `dispatch`; `Ctrl+Z/Y` berfungsi untuk drawing & viewport; 16 tes unit pass |
 | **TV-1** | Reskin shell: top bar gelap TV (ikon, urutan TV), token visual (bagian 4), **legend** kiri-atas menggantikan info box, drawing toolbar dikelompokkan flyout, bar bawah dipertahankan; migrasi hotkey (3.8) + dialog pemetaan lama→baru | Tampilan setara situs TV dark; fungsi lama tak ada yang regresi |
 | **TV-2** | Interaksi skala & navigasi: zoom harga via sumbu, dbl-click auto-fit, log/invert/lock/reset, Ctrl+Shift wheel, panah per-bar, go-to-date, Alt+R | Daftar periksa 3.4 lulus manual |
 | **TV-3** | Context menu 4 target (3.5) — item dari registry | Semua aksi menu ada di registry; menu sumbu & objek benar per konteks |

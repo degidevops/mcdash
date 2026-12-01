@@ -5,9 +5,10 @@
   "type": "module",
   "description": "Klien web dashboard TPO (TypeScript). Di-compile ke dist/*.js (ES module) lalu disajikan server Rust. Compiler: tsc (bawaan) atau tsrs (opsional).",
   "scripts": {
-    "build": "tsc -p . && node -e \"require('fs').copyFileSync('index.html','dist/index.html'); require('fs').copyFileSync('chart.html','dist/chart.html')\"",
+    "build": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\" && tsc -p . && node -e \"require('fs').copyFileSync('index.html','dist/index.html'); require('fs').copyFileSync('chart.html','dist/chart.html')\"",
     "watch": "tsc -p . --watch",
     "typecheck": "tsc -p . --noEmit",
+    "test": "npm run build && node --test test/*.test.mjs",
     "build:tsrs": "tsrs -p . && node -e \"require('fs').copyFileSync('index.html','dist/index.html')\"",
     "watch:tsrs": "tsrs -p . --watch",
     "typecheck:tsrs": "tsrs -p . --noEmit"

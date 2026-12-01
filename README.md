@@ -81,7 +81,7 @@ Level periode yang sudah selesai dianggap **tersentuh** hanya bila harga memuat 
 - **TradingView**: koneksi tanpa pesan apa pun 45 dtk dianggap mati (sebelumnya 60 dtk). Setelah reconnect feed hanya mengunduh jendela bar seluas selisih waktu putus (+margin), bukan seluruh riwayat — data kembali mengalir dalam ~1 dtk, bukan berputar mengunduh ribuan bar.
 - **MT5**: riwayat dikirim EA satu potongan per tick timer (v1.10), jadi kiriman live tidak terblokir selama riwayat panjang ditransfer — perbarui `MCDashBridge.mq5` di terminal agar manfaatnya penuh.
 - **History besar**: server hanya menulis bar yang berubah, perhitungan TPO berjalan di thread terpisah dan hanya memakai jendela bar yang dibutuhkan (`count` periode), sehingga `history_bars` besar tidak menahan data live.
-- **Halaman /chart**: bar live sumber utama didorong lewat WebSocket (`/ws?chart=1`); data TPO dikirim per profil aktif dengan baris histogram diringkas, dan hanya periode terbaru yang diunduh ulang (`/api/chart-tpo?tag=S&since=…`).
+- **Halaman /chart**: bar live sumber utama didorong lewat WebSocket (`/ws?chart=1`); data TPO dikirim per profil aktif dengan baris histogram diringkas, dan hanya periode terbaru yang diunduh ulang (`/api/chart-tpo?tag=S&since=…`). Arsitektur state (TV-0, 2026-12-02): semua mutasi lewat `dispatch()` (`web/src/chart/actions/`) dengan undo/redo `Ctrl+Z/Y` untuk drawing & viewport; kernel reaktif `web/src/chart/kernel/signal.ts`; rancangan UI lanjutan (ala TradingView, fase TV-1..TV-8) di `.agents/docs/ui-proposal.md`.
 - **nPOC / nVA**: level naked memanjang sampai tepi kanan; level yang sudah tersentuh (aturan `touch_letters`) berhenti di candle penyentuhnya. Tombol `nPOC` (N) dan `nVA` (A).
 - **TPO snapshot**: jeda minimum antar perhitungan bawaan 0,5 dtk (`--interval`, sebelumnya 1 dtk); di perangkat lambat mesin tetap menyesuaikan otomatis (4× durasi perhitungan).
 
@@ -150,8 +150,9 @@ Isi pesan: bias lengkap (dasar · close terakhir · realtime) + level per profil
 
 ## Tes
 ```sh
-cargo test --release     # golden test vs engine Python, paritas bias+Telegram vs TS lama, pemicu Telegram, parser TV
+cargo test --release     # golden test vs engine Python, paritas bias+Telegram vs TS lama, pemicu Telegram, parser TV (87 tes)
 cd web && npm run typecheck   # tsc (atau: npm run typecheck:tsrs)
+cd web && npm test           # 16 tes unit halaman /chart: kernel signal + registry aksi (undo/redo, validasi) — TV-0
 python3 tools/tv_compat_test.py target/release/mcdash web/dist   # klien TV Python vs Rust pada server tiruan yang sama
 python3 reference/python/gen_golden.py crates/core/tests/golden  # membuat ulang kasus golden dari engine Python
 ```

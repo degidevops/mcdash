@@ -22,6 +22,11 @@ import { ChartClient } from './client.js';
 import type { ChartSource, ChartSrcInfo } from './client.js';
 import { fmtPrice, fmtDate, fmtChg, fmtPct, decimalsOf, formatVol } from './util.js';
 import { settings } from './settings.js';
+import { state } from './state/chart-state.js';
+import { effect } from './kernel/signal.js';
+import { registerAllActions, dispatch, beginGroup, endGroup, history } from './actions/index.js';
+import type { ActionApi } from './actions/registry.js';
+import type { ViewIntent } from './panzoom.js';
 
 export class ChartApp {
   private glCanvas!: HTMLCanvasElement;
@@ -66,7 +71,6 @@ export class ChartApp {
   private rgVolAvEl: HTMLElement | null = null;
   private swVolUpEl: HTMLElement | null = null;
   private swVolDownEl: HTMLElement | null = null;
-  private indVolume = true; // indikator Volume (panel bawah) aktif
   private tpoLastProfile = 'S'; // profil TPO terakhir dipilih (utk re-enable cepat)
 
   // Panel jumlah bar (pill klik → panel pengaturan Data & History, bukan dropdown polos)
@@ -133,7 +137,6 @@ export class ChartApp {
   private panzoom!: PanZoom;
   private client!: ChartClient;
 
-  private symbol = 'XAUUSDT';
   private hoverHit: { drawingId: string; hitType: 'point' | 'body' } | null = null;
   private draggingDrawing: {
     drawingId: string;
@@ -159,11 +162,8 @@ export class ChartApp {
     price: number;
   } | null = null;
 
-  private tf = 60; // current timeframe in minutes
-  private source: ChartSource = 'main'; // sumber data aktif (main = sesuai config server)
   private srcInfo: ChartSrcInfo | null = null;
   private refetchSeq = 0; // pembatal refetch yang sedang berjalan bila ada permintaan lebih baru
-  private barCount = 500;        // jumlah bar yang diminta per fetch (panel "Data & History" di header)
   private bufReady = false;      // buffer berisi data (source, tf) aktif — false selama penggantian berjalan
   private loadingOlder = false;  // lazy-load history lebih lama sedang berjalan
   private noMoreHistory = false; // server tidak punya history lebih lama lagi utk (source, tf) aktif
@@ -171,6 +171,16 @@ export class ChartApp {
   private openPrice = 0;
   private dirty = true;
   private rafId = 0;
+  private wheelGroupTimer = 0;
+  private dragBefore: Drawing | null = null;
+
+  // --- TV-0: state chart dibaca dari signal (getter); SEMUA mutasi setelah init
+  // lewat dispatch() (lihat actions/) agar tercatat & bisa di-undo (Ctrl+Z/Y). ---
+  private get symbol(): string { return state.symbol(); }
+  private get tf(): number { return state.tf(); }
+  private get source(): ChartSource { return state.source(); }
+  private get barCount(): number { return state.barCount(); }
+  private get indVolume(): boolean { return state.indVolume(); }
 
   async init(): Promise<void> {
     // DOM elements
@@ -291,7 +301,7 @@ export class ChartApp {
     // bila opsi "History otomatis" aktif di panel ini.
     try {
       const saved = parseInt(localStorage.getItem('mcdash.chart.count') || '', 10);
-      if ([500, 2000, 20000].includes(saved)) this.barCount = saved;
+      if ([500, 2000, 20000].includes(saved)) state.barCount.set(saved); // init: set langsung (sebelum registerAllActions)
     } catch { /* ignore */ }
     this.updateCntUI();
     if (this.cntBtnEl) {
@@ -303,23 +313,19 @@ export class ChartApp {
     this.bindSegmented(this.segCntEl, () => String(this.barCount), (v) => {
       const n = parseInt(v, 10);
       if ([500, 2000, 20000].includes(n)) {
-        this.barCount = n;
-        try { localStorage.setItem('mcdash.chart.count', String(n)); } catch { /* ignore */ }
-        this.updateCntUI();
-        this.refetchBars();
+        dispatch('chart.setBarCount', { n }, { record: false });
       }
     });
     if (this.cfgAutoHistEl) {
       this.cfgAutoHistEl.checked = settings.data.autoHistory;
       this.cfgAutoHistEl.addEventListener('change', () => {
-        settings.data.autoHistory = this.cfgAutoHistEl!.checked;
-        settings.save();
+        dispatch('chart.setSetting', { key: 'autoHistory', value: this.cfgAutoHistEl!.checked }, { record: false });
       });
     }
 
     // Volume ON/OFF dipertahankan antar sesi; OFF → panel volume hilang total
     // (volFrac 0: candle memakai tinggi chart penuh, tanpa garis separator).
-    try { this.indVolume = localStorage.getItem('mcdash.chart.vol') !== '0'; } catch { /* ignore */ }
+    try { state.indVolume.set(localStorage.getItem('mcdash.chart.vol') !== '0'); } catch { /* ignore */ }
     this.applyVolumeFrac();
 
     // Klik di luar panel → tutup semua popover pengaturan (kecuali objPanel yang
@@ -379,18 +385,31 @@ export class ChartApp {
       () => { this.reloadKeepView(); this.refreshTpo(); },
     );
 
-    // PanZoom with X and Y axis drag & zoom support and double-click auto-fit
+    // TV-0: daftarkan registry aksi + efek (signal state -> objek live/renderer)
+    state.tpoProfile.set(this.tpo.activeTag);
+    state.showNPOC.set(this.tpo.showNPOC);
+    state.showNVA.set(this.tpo.showNVA);
+    state.showLetters.set(this.tpo.showLetters);
+    state.settings.set({ ...settings.data });
+    registerAllActions(this.buildApi());
+    this.installEffects();
+
+    // PanZoom kini hanya menerjemahkan gesture menjadi ViewIntent; semua mutasi
+    // viewport lewat dispatch('view.*') agar tercatat di riwayat undo.
     this.panzoom = new PanZoom(
       document.getElementById('chartMain')!,
       document.getElementById('yAxis')!,
       document.getElementById('xAxis')!,
       this.vp,
-      () => this.onViewportChanged(),
-      (x, y) => { this.crosshair.update(x, y); this.markDirty(); },
-      () => { this.crosshair.hide(); this.markDirty(); },
-      (follow) => this.updateAutoFollowBtn(follow),
-      () => this.isInteractingWithDrawing(),
-      () => this.resetToLive(),
+      {
+        onIntent: (intent) => this.onViewIntent(intent),
+        onGestureBegin: () => beginGroup('gesture', 'Gesture chart'),
+        onGestureEnd: () => endGroup('gesture'),
+        onCrosshair: (x, y) => { this.crosshair.update(x, y); this.markDirty(); },
+        onCrosshairLeave: () => { this.crosshair.hide(); this.markDirty(); },
+        isInteracting: () => this.isInteractingWithDrawing(),
+        onResetView: () => this.resetToLive(),
+      },
     );
 
     // Live bar timer tick every second for Y-axis countdown
@@ -439,6 +458,7 @@ export class ChartApp {
         const v = parseInt(this.tfSelEl!.value, 10);
         if ([1, 5, 15, 60, 240, 1440].includes(v)) this.switchTf(v);
       });
+      // (switchTf kini hanya wrapper dispatch('chart.setTf'))
     }
     this.bindBottomToolbar();
 
@@ -492,10 +512,9 @@ export class ChartApp {
       const anchorT = this.bars.t[anchor], offset = this.vp.xMax - anchor;
       this.bars.load(fresh);
       this.noMoreHistory = false;
-      this.vp.xMax = this.bars.lowerBound(anchorT) + offset;
-      this.vp.xMin = this.vp.xMax - span;
+      const newXMax = this.bars.lowerBound(anchorT) + offset;
+      dispatch('view.setRange', { xMin: newXMax - span, xMax: newXMax }, { record: false });
       this.updatePrice(this.bars.lastPrice());
-      this.markDirty();
     } catch { /* dicoba lagi pada frame/sambungan berikutnya */ } finally {
       this.reloading = false;
     }
@@ -562,7 +581,6 @@ export class ChartApp {
    *  Simbol tampil di data window kiri-atas (via drawInfo) & pill sumber di header. */
   private setSymbol(sym: string): void {
     if (!sym) return;
-    this.symbol = sym;
     try {
       const key = `mcdash_chart_drawings_${sym.toUpperCase()}`;
       if (!localStorage.getItem(key)) {
@@ -570,9 +588,7 @@ export class ChartApp {
         if (legacy) localStorage.setItem(key, legacy);
       }
     } catch { /* ignore */ }
-    this.drawingStore.loadFromStorage(sym);
-    this.updateDrawingSelectionUI();
-    this.markDirty();
+    dispatch('chart.setSymbol', { sym }, { record: false });
   }
 
   /** Buka/tutup popover panel pengaturan — diposisikan di bawah tombol pemantiknya,
@@ -671,11 +687,8 @@ export class ChartApp {
 
   /** Volume ON/OFF — OFF berarti panel volume hilang TOTAL dari chart. */
   private setVolume(on: boolean): void {
-    this.indVolume = on;
-    try { localStorage.setItem('mcdash.chart.vol', on ? '1' : '0'); } catch { /* ignore */ }
-    this.applyVolumeFrac();
+    dispatch('chart.setVolume', { on }, { record: false });
     this.syncIndicatorPanel();
-    this.markDirty();
   }
 
   /** volFrac viewport: 0 saat volume OFF (chart penuh), sebaliknya tinggi dari settings. */
@@ -709,40 +722,31 @@ export class ChartApp {
     if (this.indTpoEl) {
       this.indTpoEl.addEventListener('change', () => {
         if (this.source !== 'main') { this.syncIndicatorPanel(); return; }
-        this.tpo.setProfile(this.indTpoEl!.checked ? this.tpoLastProfile : null);
-        this.syncIndicatorPanel();
-        this.markDirty();
+        dispatch('chart.setTpoProfile', { tag: this.indTpoEl!.checked ? this.tpoLastProfile : null }, { record: false });
       });
     }
     // Profil TPO via segmented S/D/W/M
     this.bindSegmented(this.segTpoProfileEl, () => (this.tpo.activeTag ?? this.tpoLastProfile ?? 'S'), (v) => {
       if (this.source !== 'main') return;
       this.tpoLastProfile = v;
-      this.tpo.setProfile(v);
-      this.syncIndicatorPanel();
-      this.markDirty();
+      dispatch('chart.setTpoProfile', { tag: v }, { record: false });
     });
     if (this.indNpocEl) {
       this.indNpocEl.addEventListener('change', () => {
         if (this.source !== 'main') { this.syncIndicatorPanel(); return; }
-        this.tpo.setNPOC(this.indNpocEl!.checked);
-        this.syncIndicatorPanel();
-        this.markDirty();
+        dispatch('chart.setTpoFlag', { key: 'npoc', on: this.indNpocEl!.checked }, { record: false });
       });
     }
     if (this.indNvaEl) {
       this.indNvaEl.addEventListener('change', () => {
         if (this.source !== 'main') { this.syncIndicatorPanel(); return; }
-        this.tpo.setNVA(this.indNvaEl!.checked);
-        this.syncIndicatorPanel();
-        this.markDirty();
+        dispatch('chart.setTpoFlag', { key: 'nva', on: this.indNvaEl!.checked }, { record: false });
       });
     }
     if (this.indLettersEl) {
       this.indLettersEl.addEventListener('change', () => {
         if (this.source !== 'main') { this.syncIndicatorPanel(); return; }
-        this.tpo.setLetters(this.indLettersEl!.checked);
-        this.markDirty();
+        dispatch('chart.setTpoFlag', { key: 'letters', on: this.indLettersEl!.checked }, { record: false });
       });
     }
     if (this.indVolEl) {
@@ -753,35 +757,28 @@ export class ChartApp {
     // Parameter TPO: lebar histogram
     if (this.rgTpoWEl) {
       this.rgTpoWEl.addEventListener('input', () => {
-        settings.data.tpoWidth = parseInt(this.rgTpoWEl!.value, 10) / 100;
         if (this.rgTpoWvEl) this.rgTpoWvEl.textContent = `${this.rgTpoWEl!.value}%`;
-        settings.save();
-        this.markDirty();
+        dispatch('chart.setSetting', { key: 'tpoWidth', value: parseInt(this.rgTpoWEl!.value, 10) / 100 }, { record: false });
       });
     }
     // Parameter Volume: tinggi panel, opasitas, warna
     if (this.rgVolHEl) {
       this.rgVolHEl.addEventListener('input', () => {
-        settings.data.volumeHeight = parseInt(this.rgVolHEl!.value, 10) / 100;
         if (this.rgVolHvEl) this.rgVolHvEl.textContent = `${this.rgVolHEl!.value}%`;
-        settings.save();
-        this.applyVolumeFrac();
-        this.markDirty();
+        dispatch('chart.setSetting', { key: 'volumeHeight', value: parseInt(this.rgVolHEl!.value, 10) / 100 }, { record: false });
       });
     }
     if (this.rgVolAEl) {
       this.rgVolAEl.addEventListener('input', () => {
-        settings.data.volumeAlpha = parseInt(this.rgVolAEl!.value, 10) / 100;
         if (this.rgVolAvEl) this.rgVolAvEl.textContent = `${this.rgVolAEl!.value}%`;
-        settings.save();
-        this.markDirty();
+        dispatch('chart.setSetting', { key: 'volumeAlpha', value: parseInt(this.rgVolAEl!.value, 10) / 100 }, { record: false });
       });
     }
     this.buildSwatches(this.swVolUpEl, () => settings.data.volumeUp, (c) => {
-      settings.data.volumeUp = c; settings.save(); this.markDirty();
+      dispatch('chart.setSetting', { key: 'volumeUp', value: c }, { record: false });
     });
     this.buildSwatches(this.swVolDownEl, () => settings.data.volumeDown, (c) => {
-      settings.data.volumeDown = c; settings.save(); this.markDirty();
+      dispatch('chart.setSetting', { key: 'volumeDown', value: c }, { record: false });
     });
   }
 
@@ -794,41 +791,32 @@ export class ChartApp {
       });
     }
     this.buildSwatches(this.swCandleUpEl, () => settings.data.candleUp, (c) => {
-      settings.data.candleUp = c; settings.save(); this.markDirty();
+      dispatch('chart.setSetting', { key: 'candleUp', value: c }, { record: false });
     });
     this.buildSwatches(this.swCandleDownEl, () => settings.data.candleDown, (c) => {
-      settings.data.candleDown = c; settings.save(); this.markDirty();
+      dispatch('chart.setSetting', { key: 'candleDown', value: c }, { record: false });
     });
     this.bindSegmented(this.segBodyEl, () => String(settings.data.bodyWidth), (v) => {
       const n = parseFloat(v);
       if (!isNaN(n)) {
-        settings.data.bodyWidth = n;
-        settings.save();
-        this.markDirty();
+        dispatch('chart.setSetting', { key: 'bodyWidth', value: n }, { record: false });
       }
     });
     if (this.cfgGridEl) {
       this.cfgGridEl.checked = settings.data.showGrid;
       this.cfgGridEl.addEventListener('change', () => {
-        settings.data.showGrid = this.cfgGridEl!.checked;
-        settings.save();
-        this.markDirty();
+        dispatch('chart.setSetting', { key: 'showGrid', value: this.cfgGridEl!.checked }, { record: false });
       });
     }
     if (this.cfgCountdownEl) {
       this.cfgCountdownEl.checked = settings.data.showCountdown;
       this.cfgCountdownEl.addEventListener('change', () => {
-        settings.data.showCountdown = this.cfgCountdownEl!.checked;
-        settings.save();
-        this.markDirty();
+        dispatch('chart.setSetting', { key: 'showCountdown', value: this.cfgCountdownEl!.checked }, { record: false });
       });
     }
     if (this.cfgResetEl) {
       this.cfgResetEl.addEventListener('click', () => {
-        settings.reset();
-        this.applyVolumeFrac();
-        this.syncSettingsUI();
-        this.markDirty();
+        dispatch('chart.resetSettings', {}, { record: false });
       });
     }
   }
@@ -900,33 +888,26 @@ export class ChartApp {
       btn.addEventListener('click', () => {
         if (this.source !== 'main') return; // TPO hanya utk sumber utama
         const tag = btn.dataset['btpo'] as string;
-        this.tpo.setProfile(this.tpo.activeTag === tag ? null : tag); // klik aktif = OFF
-        this.syncIndicatorPanel();
-        this.markDirty();
+        // klik aktif = OFF
+        dispatch('chart.setTpoProfile', { tag: this.tpo.activeTag === tag ? null : tag }, { record: false });
       });
     });
     if (this.btNpocEl) {
       this.btNpocEl.addEventListener('click', () => {
         if (this.source !== 'main') return;
-        this.tpo.setNPOC(!this.tpo.showNPOC);
-        this.syncIndicatorPanel();
-        this.markDirty();
+        dispatch('chart.setTpoFlag', { key: 'npoc', on: !state.showNPOC() }, { record: false });
       });
     }
     if (this.btNvaEl) {
       this.btNvaEl.addEventListener('click', () => {
         if (this.source !== 'main') return;
-        this.tpo.setNVA(!this.tpo.showNVA);
-        this.syncIndicatorPanel();
-        this.markDirty();
+        dispatch('chart.setTpoFlag', { key: 'nva', on: !state.showNVA() }, { record: false });
       });
     }
     if (this.btLettersEl) {
       this.btLettersEl.addEventListener('click', () => {
         if (this.source !== 'main') return;
-        this.tpo.setLetters(!this.tpo.showLetters);
-        this.syncIndicatorPanel();
-        this.markDirty();
+        dispatch('chart.setTpoFlag', { key: 'letters', on: !state.showLetters() }, { record: false });
       });
     }
     if (this.btVolEl) {
@@ -939,8 +920,7 @@ export class ChartApp {
         if (this.btLiveEl!.checked) {
           this.resetToLive();
         } else {
-          this.panzoom.setAutoFollow(false);
-          this.updateAutoFollowBtn(false);
+          dispatch('view.setFollow', { on: false }, { record: false });
         }
       });
     }
@@ -966,7 +946,7 @@ export class ChartApp {
       this.btLettersEl.disabled = ext;
     }
     if (this.btVolEl) this.btVolEl.classList.toggle('on', this.indVolume);
-    if (this.btLiveEl && this.panzoom) this.btLiveEl.checked = this.panzoom.autoFollow;
+    if (this.btLiveEl) this.btLiveEl.checked = state.autoFollow();
   }
 
   private updateSourceUI(): void {
@@ -974,15 +954,10 @@ export class ChartApp {
     this.syncIndicatorPanel();
   }
 
-  private async switchSource(src: ChartSource): Promise<void> {
+  private switchSource(src: ChartSource): void {
     if (src === this.source) return;
-    this.source = src;
-    this.client.setSource(src);
-    if (this.srcSelEl) this.srcSelEl.value = src;
-    try { localStorage.setItem('mcdash.chart.src', src); } catch { /* ignore */ }
-    this.updateSymbolForSource(src);
+    dispatch('chart.setSource', { src }, { record: false });
     this.updateSourceUI();
-    await this.refetchBars();
   }
 
   /** Muat ulang bar utk (source, tf) aktif dengan retry — feed alternatif butuh waktu spawn. */
@@ -1041,10 +1016,8 @@ export class ChartApp {
       }
       this.bars.prepend(older);
       // Semua indeks bar bergeser sebanyak jumlah bar baru — geser viewport agar tampilan tetap.
-      this.vp.xMin += older.length;
-      this.vp.xMax += older.length;
+      dispatch('view.setRange', { xMin: this.vp.xMin + older.length, xMax: this.vp.xMax + older.length }, { record: false });
       if (older.length < this.barCount) this.noMoreHistory = true;
-      this.markDirty();
     } catch { /* jaringan gagal — dicoba lagi pada pan berikutnya */ } finally {
       this.loadingOlder = false;
     }
@@ -1053,6 +1026,16 @@ export class ChartApp {
   private bindKeyboard(): void {
     window.addEventListener('keydown', (e: KeyboardEvent) => {
       if (document.activeElement && ['INPUT', 'TEXTAREA'].includes(document.activeElement.tagName)) return;
+      // TV-0: undo/redo riwayat aksi (Ctrl/Cmd+Z, Ctrl+Shift+Z / Ctrl+Y)
+      if (e.ctrlKey || e.metaKey) {
+        const k = e.key.toLowerCase();
+        if (k === 'z') {
+          e.preventDefault();
+          if (e.shiftKey) history.redo(); else history.undo();
+          return;
+        }
+        if (k === 'y') { e.preventDefault(); history.redo(); return; }
+      }
       switch (e.key) {
         case '1': this.switchTf(1); break;
         case '2': this.switchTf(5); break;
@@ -1070,50 +1053,30 @@ export class ChartApp {
           break;
         case '+':
         case '=':
-          this.vp.zoom(1 / 1.15, this.vp.w / 2);
-          this.panzoom.setAutoFollow(false);
-          this.markDirty();
+          dispatch('view.zoom', { factor: 1 / 1.15, anchorPx: this.vp.w / 2, followOff: true });
           break;
         case '-':
         case '_':
-          this.vp.zoom(1.15, this.vp.w / 2);
-          this.panzoom.setAutoFollow(false);
-          this.markDirty();
+          dispatch('view.zoom', { factor: 1.15, anchorPx: this.vp.w / 2, followOff: true });
           break;
         case 'ArrowLeft':
-          this.vp.pan(50, 0);
-          this.panzoom.setAutoFollow(false);
-          this.onViewportChanged();
+          dispatch('view.pan', { dxPx: 50, dyPx: 0, followOff: true });
           break;
         case 'ArrowRight':
-          this.vp.pan(-50, 0);
-          this.panzoom.setAutoFollow(false);
-          this.onViewportChanged();
+          dispatch('view.pan', { dxPx: -50, dyPx: 0, followOff: true });
           break;
         case 'p':
-        case 'P': {
-          if (this.source !== 'main') break; // TPO hanya utk sumber utama
-          this.tpo.toggleProfile();
-          this.syncIndicatorPanel();
-          this.markDirty();
+        case 'P':
+          dispatch('chart.toggleTpoProfile', {}, { record: false });
           break;
-        }
         case 'n':
-        case 'N': {
-          if (this.source !== 'main') break; // nPOC hanya utk sumber utama
-          this.tpo.toggleNPOC();
-          this.syncIndicatorPanel();
-          this.markDirty();
+        case 'N':
+          dispatch('chart.setTpoFlag', { key: 'npoc', on: !state.showNPOC() }, { record: false });
           break;
-        }
         case 'a':
-        case 'A': {
-          if (this.source !== 'main') break; // nVA hanya utk sumber utama
-          this.tpo.toggleNVA();
-          this.syncIndicatorPanel();
-          this.markDirty();
+        case 'A':
+          dispatch('chart.setTpoFlag', { key: 'nva', on: !state.showNVA() }, { record: false });
           break;
-        }
         case 'i':
         case 'I':
           this.syncIndicatorPanel();
@@ -1155,18 +1118,13 @@ export class ChartApp {
           } else if (this.drawingStore.activeTool || this.drawingStore.pendingPoints.length > 0) {
             this.setTool(null);
           } else if (this.drawingStore.selectedId) {
-            this.drawingStore.setSelected(null);
-            this.updateDrawingSelectionUI();
-            this.markDirty();
+            dispatch('drawing.select', { id: null }, { record: false });
           }
           break;
         case 'Delete':
         case 'Backspace':
           if (this.drawingStore.selectedId) {
-            this.drawingStore.removeDrawing(this.drawingStore.selectedId);
-            this.drawingStore.saveToStorage(this.symbol);
-            this.updateDrawingSelectionUI();
-            this.markDirty();
+            dispatch('drawing.remove', { id: this.drawingStore.selectedId });
           }
           break;
       }
@@ -1185,16 +1143,14 @@ export class ChartApp {
         } else if (tool) {
           this.setTool(tool as DrawingType);
         }
+        // (setTool = wrapper dispatch('drawing.setTool'))
       });
     }
 
     if (this.btnDeleteSelectedEl) {
       this.btnDeleteSelectedEl.addEventListener('click', () => {
         if (this.drawingStore.selectedId) {
-          this.drawingStore.removeDrawing(this.drawingStore.selectedId);
-          this.drawingStore.saveToStorage(this.symbol);
-          this.updateDrawingSelectionUI();
-          this.markDirty();
+          dispatch('drawing.remove', { id: this.drawingStore.selectedId });
         }
       });
     }
@@ -1207,11 +1163,8 @@ export class ChartApp {
 
     if (this.btnClearDrawingsEl) {
       this.btnClearDrawingsEl.addEventListener('click', () => {
-        this.drawingStore.clearAll();
-        this.drawingStore.saveToStorage(this.symbol);
+        dispatch('drawing.clearAll', {});
         this.setTool(null);
-        this.updateDrawingSelectionUI();
-        this.markDirty();
       });
     }
 
@@ -1219,13 +1172,8 @@ export class ChartApp {
   }
 
   private setTool(tool: DrawingType | null): void {
-    this.drawingStore.cancelPending();
-    this.drawingStore.setActiveTool(tool);
-    this.updateToolbarUI();
-    if (this.chartMainEl) {
-      this.chartMainEl.style.cursor = tool ? 'crosshair' : 'default';
-    }
-    this.markDirty();
+    this.drawingStore.cancelPending(); // batalkan pending point (state transient gesture)
+    dispatch('drawing.setTool', { tool }, { record: false });
   }
 
   private updateToolbarUI(): void {
@@ -1266,8 +1214,9 @@ export class ChartApp {
       const hit = this.drawingStore.hitTest(screenX, screenY, this.vp, this.bars);
       if (hit) {
         e.stopPropagation();
-        this.drawingStore.setSelected(hit.drawing.id);
-        this.updateDrawingSelectionUI();
+        dispatch('drawing.select', { id: hit.drawing.id }, { record: false });
+        beginGroup('drag', 'Pindah objek');
+        this.dragBefore = structuredClone(hit.drawing);
         const d = hit.drawing;
         const startPointsScreen = d.points.map(pt => ({
           x: timeToScreenX(pt.time, this.vp, this.bars),
@@ -1288,9 +1237,7 @@ export class ChartApp {
       }
 
       if (this.drawingStore.selectedId) {
-        this.drawingStore.setSelected(null);
-        this.updateDrawingSelectionUI();
-        this.markDirty();
+        dispatch('drawing.select', { id: null }, { record: false });
       }
     }, true);
 
@@ -1384,9 +1331,11 @@ export class ChartApp {
 
     window.addEventListener('mouseup', (e: MouseEvent) => {
       if (this.draggingDrawing) {
-        if (this.draggingDrawing.moved) {
-          this.drawingStore.saveToStorage(this.symbol);
+        if (this.draggingDrawing.moved && this.dragBefore) {
+          dispatch('drawing.mutate', { id: this.draggingDrawing.drawingId, before: this.dragBefore }, { group: 'drag' });
         }
+        endGroup('drag');
+        this.dragBefore = null;
         this.draggingDrawing = null;
         this.chartMainEl.style.cursor = this.drawingStore.activeTool ? 'crosshair' : 'default';
         this.markDirty();
@@ -1438,8 +1387,9 @@ export class ChartApp {
       if (hit) {
         e.preventDefault();
         e.stopPropagation();
-        this.drawingStore.setSelected(hit.drawing.id);
-        this.updateDrawingSelectionUI();
+        dispatch('drawing.select', { id: hit.drawing.id }, { record: false });
+        beginGroup('drag', 'Pindah objek');
+        this.dragBefore = structuredClone(hit.drawing);
         const d = hit.drawing;
         const startPointsScreen = d.points.map(pt => ({
           x: timeToScreenX(pt.time, this.vp, this.bars),
@@ -1534,9 +1484,11 @@ export class ChartApp {
 
     this.chartMainEl.addEventListener('touchend', (e: TouchEvent) => {
       if (this.draggingDrawing) {
-        if (this.draggingDrawing.moved) {
-          this.drawingStore.saveToStorage(this.symbol);
+        if (this.draggingDrawing.moved && this.dragBefore) {
+          dispatch('drawing.mutate', { id: this.draggingDrawing.drawingId, before: this.dragBefore }, { group: 'drag' });
         }
+        endGroup('drag');
+        this.dragBefore = null;
         this.draggingDrawing = null;
         this.markDirty();
       }
@@ -1571,13 +1523,9 @@ export class ChartApp {
         width: 1.5,
         dash: [4, 4],
       });
-      this.drawingStore.addDrawing(drawing);
-      this.drawingStore.setSelected(drawing.id);
       this.drawingStore.cancelPending();
+      dispatch('drawing.add', { drawing });
       this.setTool(null);
-      this.updateDrawingSelectionUI();
-      this.drawingStore.saveToStorage(this.symbol);
-      this.markDirty();
       return;
     }
 
@@ -1587,13 +1535,9 @@ export class ChartApp {
         width: 1.5,
         dash: [4, 4],
       });
-      this.drawingStore.addDrawing(drawing);
-      this.drawingStore.setSelected(drawing.id);
       this.drawingStore.cancelPending();
+      dispatch('drawing.add', { drawing });
       this.setTool(null);
-      this.updateDrawingSelectionUI();
-      this.drawingStore.saveToStorage(this.symbol);
-      this.markDirty();
       return;
     }
 
@@ -1623,13 +1567,9 @@ export class ChartApp {
     }
 
     const drawing = createDrawing(tool, [p1, p2], style);
-    this.drawingStore.addDrawing(drawing);
-    this.drawingStore.setSelected(drawing.id);
     this.drawingStore.cancelPending();
+    dispatch('drawing.add', { drawing });
     this.setTool(null);
-    this.updateDrawingSelectionUI();
-    this.drawingStore.saveToStorage(this.symbol);
-    this.markDirty();
   }
 
   /** Export chart as high-resolution PNG image */
@@ -1677,13 +1617,7 @@ export class ChartApp {
 
   private resetToLive(): void {
     if (this.bars.len === 0) return;
-    this.vp.autoFitY = true;
-    this.vp.scrollToEnd(this.bars.len);
-    const [lo, hi] = this.bars.priceRange(Math.max(0, this.vp.xMin), this.vp.xMax);
-    if (lo < Infinity) this.vp.fitY(lo, hi);
-    this.panzoom.setAutoFollow(true);
-    this.updateAutoFollowBtn(true);
-    this.markDirty();
+    dispatch('view.resetToLive', {});
   }
 
   private updateAutoFollowBtn(follow: boolean): void {
@@ -1718,42 +1652,146 @@ export class ChartApp {
     }
   }
 
+  // ------------------------------------------------------------ TV-0: actions API
+
+  /** Jembatan efek samping untuk ActionRegistry (render, localStorage, fetch, TPO). */
+  private buildApi(): ActionApi {
+    return {
+      viewport: () => this.vp,
+      barsLen: () => this.bars.len,
+      priceRange: (a, b) => this.bars.priceRange(a, b),
+      fitYToVisible: () => {
+        const [lo, hi] = this.bars.priceRange(Math.max(0, Math.floor(this.vp.xMin)), Math.ceil(this.vp.xMax));
+        if (lo < Infinity) this.vp.fitY(lo, hi);
+      },
+      markDirty: () => this.markDirty(),
+      afterViewportChange: () => this.onViewportChanged(),
+      syncUI: () => {
+        if (this.tfSelEl) this.tfSelEl.value = String(state.tf());
+        if (this.srcSelEl) this.srcSelEl.value = state.source();
+        this.updateCntUI();
+        this.syncSettingsUI();
+        this.syncBottomToolbar();
+        this.updateToolbarUI();
+        this.updateDrawingSelectionUI();
+        this.updateHint();
+        this.markDirty();
+      },
+      syncIndicatorPanel: () => this.syncIndicatorPanel(),
+      persistDrawings: () => this.drawingStore.saveToStorage(state.symbol()),
+      persistKey: (k, v) => { try { localStorage.setItem(k, v); } catch { /* ignore */ } },
+      clientSetTf: (tf) => this.client?.setTf(tf),
+      clientSetSource: (src) => this.client?.setSource(src),
+      refetch: () => { void this.refetchBars(); },
+      loadDrawingsForSymbol: (sym) => this.drawingStore.loadFromStorage(sym),
+      setFollowUI: (f) => this.updateAutoFollowBtn(f),
+      updateSymbolForSource: (src) => this.updateSymbolForSource(src),
+      tpoSetProfile: (tag) => { if (tag) this.tpoLastProfile = tag; this.tpo.setProfile(tag); },
+      tpoToggleProfile: () => { const tag = this.tpo.toggleProfile(); if (tag) this.tpoLastProfile = tag; return tag; },
+      tpoSetNPOC: (on) => this.tpo.setNPOC(on),
+      tpoSetNVA: (on) => this.tpo.setNVA(on),
+      tpoSetLetters: (on) => this.tpo.setLetters(on),
+      getDrawing: (id) => this.drawingStore.getDrawing(id),
+      drawingStore: () => this.drawingStore,
+    };
+  }
+
+  /** Effect: signal state -> objek live yang dipakai renderer + UI. */
+  private installEffects(): void {
+    // settings & volume -> singleton settings + volFrac viewport
+    effect(() => {
+      const s = state.settings();
+      Object.assign(settings.data, s);
+      settings.save();
+      this.applyVolumeFrac();
+      this.markDirty();
+    });
+    // tool & seleksi drawing -> toolbar, panel objek, cursor, hint
+    effect(() => {
+      state.activeTool();
+      state.selectedDrawingId();
+      state.drawingsVersion();
+      this.updateToolbarUI();
+      this.updateDrawingSelectionUI();
+      this.updateHint();
+      if (this.chartMainEl) {
+        this.chartMainEl.style.cursor = state.activeTool() ? 'crosshair' : 'default';
+      }
+      this.markDirty();
+    });
+    // auto-follow -> tombol Live
+    effect(() => {
+      this.updateAutoFollowBtn(state.autoFollow());
+    });
+  }
+
+  /** Terjemahkan ViewIntent dari PanZoom menjadi dispatch aksi view.*.
+   *  Gesture (drag) memakai grup 'gesture'; roda mouse digabung per 250ms
+   *  menjadi satu entri undo. */
+  private onViewIntent(intent: ViewIntent): void {
+    const wheel = 'wheel' in intent && intent.wheel === true;
+    const group = wheel ? 'wheel' : 'gesture';
+    if (wheel) {
+      beginGroup('wheel', 'Zoom roda');
+      clearTimeout(this.wheelGroupTimer);
+      this.wheelGroupTimer = window.setTimeout(() => endGroup('wheel'), 250);
+    }
+    switch (intent.kind) {
+      case 'pan':
+        dispatch('view.pan', { dxPx: intent.dxPx, dyPx: intent.dyPx, autoFitYOff: intent.autoFitYOff, followOff: intent.followOff }, { group });
+        break;
+      case 'zoom':
+        dispatch('view.zoom', { factor: intent.factor, anchorPx: intent.anchorPx, followOff: intent.followOff }, { group });
+        break;
+      case 'zoomX':
+        dispatch('view.zoomX', { factor: intent.factor, followOff: intent.followOff }, { group });
+        break;
+      case 'zoomYCenter':
+        dispatch('view.zoomYCenter', { factor: intent.factor }, { group });
+        break;
+      case 'autoFitY':
+        dispatch('view.setAutoFitY', { on: intent.on }, { record: false });
+        break;
+      case 'follow':
+        dispatch('view.setFollow', { on: intent.on }, { record: false });
+        break;
+    }
+  }
+
   private markDirty(): void { this.dirty = true; }
 
   private fitAndRender(): void {
     if (this.bars.len === 0) return;
-    // Show last 120 bars
+    // Show last 120 bars (via aksi agar konsisten & terekam di signal)
     const show = Math.min(this.bars.len, 120);
-    this.vp.xMin = this.bars.len - show;
-    this.vp.xMax = this.bars.len + 5;
-    this.vp.autoFitY = true;
-    this.panzoom.setAutoFollow(true);
-    this.updateAutoFollowBtn(true);
+    dispatch('view.setRange', {
+      xMin: this.bars.len - show,
+      xMax: this.bars.len + 5,
+      autoFitY: true,
+    }, { record: false });
+    dispatch('view.setFollow', { on: true }, { record: false });
 
     // Fit Y to visible data
     const [lo, hi] = this.bars.priceRange(this.vp.xMin, this.vp.xMax);
-    this.vp.fitY(lo, hi);
-
-    this.markDirty();
+    if (lo < Infinity) this.vp.fitY(lo, hi);
+    dispatch('view.sync', {}, { record: false });
   }
 
-  private async switchTf(tf: number): Promise<void> {
-    this.tf = tf;
-    this.client.setTf(tf);
-    if (this.tfSelEl) this.tfSelEl.value = String(tf);
-    await this.refetchBars();
+  private switchTf(tf: number): void {
+    dispatch('chart.setTf', { tf }, { record: false });
   }
 
   private updatePrice(price: number): void {
     // Harga live tampil di badge teal sumbu Y & data window kiri atas (gaya DeepChart)
 
-    // auto-follow
-    if (this.panzoom.autoFollow) {
+    // auto-follow (streaming tick: mutasi langsung + sinkron signal, tanpa riwayat)
+    if (state.autoFollow()) {
       this.vp.scrollToEnd(this.bars.len);
       if (this.vp.autoFitY) {
         const [lo, hi] = this.bars.priceRange(Math.max(0, this.vp.xMin), this.vp.xMax);
         if (lo < Infinity) this.vp.fitY(lo, hi);
       }
+      dispatch('view.sync', {}, { record: false });
     }
   }
 
@@ -1954,11 +1992,7 @@ export class ChartApp {
   private applyObjStyle(mut: (d: Drawing) => void): void {
     const d = this.selDrawing();
     if (!d) return;
-    mut(d);
-    this.drawingStore.saveToStorage(this.symbol);
-    if (this.dtColorDotEl) this.dtColorDotEl.style.backgroundColor = d.style.color;
-    this.markDirty();
-    this.syncObjectPanel();
+    dispatch('drawing.mutate', { id: d.id, apply: mut });
   }
 
   /** Panel pengaturan OBJEK drawing — tiap objek punya settingan sendiri
@@ -1989,9 +2023,8 @@ export class ChartApp {
       this.objLockEl.addEventListener('change', () => {
         const d = this.selDrawing();
         if (!d) return;
-        d.locked = this.objLockEl!.checked;
-        this.drawingStore.saveToStorage(this.symbol);
-        this.markDirty();
+        const on = this.objLockEl!.checked;
+        dispatch('drawing.mutate', { id: d.id, apply: (dd: Drawing) => { dd.locked = on; } });
       });
     }
     if (this.objDeleteEl) {
@@ -2017,10 +2050,7 @@ export class ChartApp {
   /** Hapus objek terpilih (dipakai tombol panel objek & toolbar & keyboard). */
   private deleteSelectedDrawing(): void {
     if (!this.drawingStore.selectedId) return;
-    this.drawingStore.removeDrawing(this.drawingStore.selectedId);
-    this.drawingStore.saveToStorage(this.symbol);
-    this.updateDrawingSelectionUI();
-    this.markDirty();
+    dispatch('drawing.remove', { id: this.drawingStore.selectedId });
   }
 
   private cycleDrawingColor(): void {
@@ -2029,19 +2059,15 @@ export class ChartApp {
     const nextIdx = (idx + 1) % this.DRAW_COLORS.length;
     const nextColor = this.DRAW_COLORS[nextIdx];
 
-    this.drawingStore.defaultStyle.color = nextColor;
+    dispatch('drawing.setDefaultColor', { color: nextColor }, { record: false });
     if (this.dtColorDotEl) {
       this.dtColorDotEl.style.backgroundColor = nextColor;
     }
 
     // If an object is currently selected, also update its color
     if (this.drawingStore.selectedId) {
-      const selected = this.drawingStore.getDrawing(this.drawingStore.selectedId);
-      if (selected) {
-        selected.style.color = nextColor;
-        this.drawingStore.saveToStorage(this.symbol);
-        this.markDirty();
-      }
+      const id = this.drawingStore.selectedId;
+      dispatch('drawing.mutate', { id, apply: (d: Drawing) => { d.style.color = nextColor; } });
     }
   }
 
