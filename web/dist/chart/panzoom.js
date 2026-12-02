@@ -139,9 +139,20 @@ export class PanZoom {
             const dpr = window.devicePixelRatio || 1;
             const rect = this.el.getBoundingClientRect();
             const anchorPx = (e.clientX - rect.left) * dpr;
+            const anchorPy = (e.clientY - rect.top) * dpr;
             // deltaY > 0 (scroll down) = zoom out (factor > 1 memperkecil? lihat Viewport.zoom)
             const factor = e.deltaY > 0 ? 1.1 : 1 / 1.1;
-            this.cb.onIntent({ kind: 'zoom', factor, anchorPx, followOff: true, wheel: true });
+            if (e.shiftKey) {
+                // TV-2: Shift+wheel = geser waktu (pan horizontal ~3 bar per notch)
+                this.cb.onIntent({ kind: 'pan', dxPx: Math.sign(e.deltaY) * this.vp.barW * 3, dyPx: 0, followOff: true, wheel: true });
+            }
+            else if (e.ctrlKey || e.metaKey) {
+                // TV-2: Ctrl+wheel = zoom area fokus (sumbu waktu + harga di titik kursor)
+                this.cb.onIntent({ kind: 'zoomBoth', factor, anchorPx, anchorPy, followOff: true, wheel: true });
+            }
+            else {
+                this.cb.onIntent({ kind: 'zoom', factor, anchorPx, followOff: true, wheel: true });
+            }
         }, { passive: false });
         this.xAxisEl.addEventListener('wheel', (e) => {
             e.preventDefault();

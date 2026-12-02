@@ -38,6 +38,10 @@ export const state = {
     /** TV-1: Ctrl+Alt+H — sembunyikan semua gambar sekaligus. */
     drawingsHiddenAll: signal(false),
     settings: signal({ ...DEFAULT_SETTINGS }),
+    // TV-2: mode skala harga (mirror dari Viewport, untuk UI menu & tes)
+    priceLog: signal(false),
+    priceInvert: signal(false),
+    priceLocked: signal(false),
 };
 /** Sumber utama — TPO & harga live hanya berlaku di sini. */
 export const isMainSource = computed(() => state.source() === 'main');

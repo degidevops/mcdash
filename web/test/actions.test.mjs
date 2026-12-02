@@ -232,6 +232,79 @@ test('TV-1 drawing.toggleHiddenAll: toggle + undo/redo + set eksplisit', () => {
   assert.equal(state.drawingsHiddenAll(), false);
 });
 
+test('TV-2 view.panBars: geser per-bar + undo', () => {
+  const { vp } = setupFresh();
+  vp.xMin = 100; vp.xMax = 200;
+  dispatch('view.panBars', { bars: 5 });
+  assert.equal(vp.xMin, 105);
+  assert.equal(vp.xMax, 205);
+  history.undo();
+  assert.equal(vp.xMin, 100);
+  assert.equal(vp.xMax, 200);
+});
+
+test('TV-2 view.goToIndex: lompat ke bar (go to date) + undo', () => {
+  const { vp } = setupFresh();
+  vp.xMin = 0; vp.xMax = 100;
+  dispatch('view.goToIndex', { index: 400 });
+  assert.equal(vp.xMax, 405);
+  assert.equal(vp.xMax - vp.xMin, 100); // lebar tampilan dipertahankan
+  history.undo();
+  assert.equal(vp.xMin, 0);
+  assert.equal(vp.xMax, 100);
+});
+
+test('TV-2 view.setPriceMode: log/invert/lock tercermin di state & tidak terekam', () => {
+  const { vp } = setupFresh();
+  dispatch('view.setPriceMode', { log: true }, { record: false });
+  assert.equal(state.priceLog(), true);
+  assert.equal(vp.logY, true);
+  dispatch('view.setPriceMode', { invert: true }, { record: false });
+  assert.equal(state.priceInvert(), true);
+  dispatch('view.setPriceMode', { locked: true }, { record: false });
+  assert.equal(state.priceLocked(), true);
+  assert.equal(vp.yLocked, true);
+  assert.equal(history.canUndo(), false); // record:false tidak masuk riwayat
+});
+
+test('TV-2 view.resetPriceScale: buka kunci + auto-fitY', () => {
+  const { vp } = setupFresh();
+  vp.yLocked = true;
+  state.priceLocked.set(true);
+  dispatch('view.resetPriceScale', {}, { record: false });
+  assert.equal(vp.yLocked, false);
+  assert.equal(vp.autoFitY, true);
+  assert.equal(state.priceLocked(), false);
+});
+
+test('TV-2 Viewport log/invert: round-trip yToScreen->screenToY konsisten', () => {
+  const vp = new Viewport();
+  vp.setSize(1000, 500, 1);
+  vp.yMin = 100; vp.yMax = 200;
+  for (const mode of [{ logY: true }, { invertY: true }, { logY: true, invertY: true }]) {
+    vp.setPriceMode(mode);
+    for (const p of [110, 150, 190]) {
+      const rt = vp.screenToY(vp.yToScreen(p));
+      assert.ok(Math.abs(rt - p) < 1e-6 * p, `roundtrip p=${p} mode=${JSON.stringify(mode)} -> ${rt}`);
+    }
+  }
+  vp.setPriceMode({ logY: false, invertY: false });
+});
+
+test('TV-2 yLocked: fitY diabaikan sampai force / unlock', () => {
+  const vp = new Viewport();
+  vp.yMin = 100; vp.yMax = 200;
+  vp.setPriceMode({ yLocked: true });
+  vp.fitY(1, 2);
+  assert.equal(vp.yMin, 100); // dikunci
+  vp.fitY(1, 2, 0.05, true);
+  assert.ok(vp.yMin < 1); // force tetap jalan
+  vp.setPriceMode({ yLocked: false });
+  vp.yMin = 100; vp.yMax = 200;
+  vp.fitY(50, 60);
+  assert.ok(vp.yMin < 50);
+});
+
 // --- helper: reset state global antar tes ---
 function setupFresh() {
   history.clear();
@@ -247,6 +320,9 @@ function setupFresh() {
   state.activeTool.set(null);
   state.selectedDrawingId.set(null);
   state.drawingsHiddenAll.set(false);
+  state.priceLog.set(false);
+  state.priceInvert.set(false);
+  state.priceLocked.set(false);
   state.settings.set({ ...DEFAULT_SETTINGS });
   store.clearAll();
   return { api, vp, store, calls };

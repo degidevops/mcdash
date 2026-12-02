@@ -469,7 +469,24 @@ a.tb-ic{text-decoration:none}
       <tr><td><kbd>Alt</kbd>+<kbd>S</kbd></td><td>Snapshot PNG</td></tr>
       <tr><td><kbd>Alt</kbd>+<kbd>R</kbd></td><td>Reset chart (viewport + skala)</td></tr>
       <tr><td><kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> (atau <kbd>Ctrl</kbd>+<kbd>Y</kbd>)</td><td>Undo / Redo (gambar &amp; viewport)</td></tr>
+      <tr><td><kbd>&larr;</kbd> / <kbd>&rarr;</kbd></td><td>Geser 1 bar (TV-2)</td></tr>
+      <tr><td><kbd>Shift</kbd>+wheel</td><td>Geser waktu (TV-2)</td></tr>
+      <tr><td><kbd>Ctrl</kbd>+wheel</td><td>Zoom area fokus — waktu + harga (TV-2)</td></tr>
+      <tr><td><kbd>Alt</kbd>+<kbd>L</kbd> / <kbd>Alt</kbd>+<kbd>I</kbd> / <kbd>Alt</kbd>+<kbd>K</kbd></td><td>Skala log / invert / kunci harga (TV-2)</td></tr>
+      <tr><td><kbd>Alt</kbd>+<kbd>G</kbd></td><td>Ke tanggal… (go to date, TV-2)</td></tr>
+      <tr><td>Dbl-click sumbu harga</td><td>Auto-fit harga</td></tr>
     </table>
+  </div>
+</div>
+
+<div class="modal-overlay" id="gotoModal">
+  <div class="modal" style="max-width:320px">
+    <h3>Ke tanggal… <button class="close-btn" id="btnCloseGoto">&times;</button></h3>
+    <input type="datetime-local" id="gotoInput" step="60" style="width:100%;background:#131722;border:1px solid var(--bd2);color:var(--tx);border-radius:4px;padding:6px 8px;font-size:12px">
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px">
+      <button class="tb-btn" id="gotoCancel">Batal</button>
+      <button class="tb-btn" id="gotoOk" style="background:var(--accent);color:#fff">Lompat</button>
+    </div>
   </div>
 </div>
 

@@ -59,6 +59,10 @@ export const state = {
   /** TV-1: Ctrl+Alt+H — sembunyikan semua gambar sekaligus. */
   drawingsHiddenAll: signal<boolean>(false),
   settings: signal<ChartSettingsData>({ ...DEFAULT_SETTINGS }),
+  // TV-2: mode skala harga (mirror dari Viewport, untuk UI menu & tes)
+  priceLog: signal<boolean>(false),
+  priceInvert: signal<boolean>(false),
+  priceLocked: signal<boolean>(false),
 };
 
 export type ChartState = typeof state;

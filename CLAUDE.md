@@ -178,7 +178,25 @@ Draf DeepCharts lama hanya di riwayat git (commit `5a90e52`).
 - `app.ts`: `updateLegend()` (dipanggil tiap frame di `render()` + saat crosshair bergerak) — simbol·TF·sumber, OHLC/Chg/Vol dari bar di crosshair (atau bar terakhir), level dari `tpo.levels()` (method baru, periode developing); `bindTfGroup()/updateTfGroupUI()`; `bindTopActions()` (undo/redo via `history`, fullscreen); `updateUndoRedoBtns()` via `history.setOnChange`; `bindLegend()` (👁 toggle TPO via `chart.setTpoProfile` record:false, ⚙ buka panel indikator, ✕ matikan); flyout drawing toolbar di `bindDrawingUI`; keyboard: Ctrl+Alt+H = `drawing.toggleHiddenAll` (state baru + aksi + tes; drawingRenderer diskip saat hidden), Ctrl+↑/↓ zoom, Ctrl+←/→ pan cepat, Alt+T/H/V/F, Alt+Shift+R, Alt+S snapshot, Alt+R reset; hotkey tool single-letter lama (T/H/L/F/R) dilepas.
 - `panzoom.ts` & aksi lama tidak berubah besar; `crosshair.drawInfo()` tidak terpakai lagi (legend DOM mengambil alih).
 - Tes: `cd web && npm test` → **17 pass**; `npx tsc -p . --noEmit` clean; import graph dist 70 file, missing 0.
-- Berikutnya: **TV-2** — lihat tabel fase di ui-proposal.md §7.
+### ✅ SELESAI (fase TV-2, 2026-12-02) — Navigasi & skala harga ala TradingView
+- `viewport.ts`: mode skala baru `logY` / `invertY` / `yLocked` + `setPriceMode()`; transformasi log & invert
+  hanya di `yToScreen`/`screenToY` (dan `pan`/`zoomY`/`zoomYCenter` bekerja di domain transformasi agar
+  anchor tidak melompat); `fitY(lo,hi,pad,force)` diabaikan saat `yLocked`; `scrollToIndex(idx,margin)`
+  untuk go-to-date.
+- `actions/view.ts`: aksi baru `view.panBars` (per-bar, terekam), `view.zoomYAt` (harga di kursor),
+  `view.goToIndex` (terekam), `view.setPriceMode` (log/invert/lock, record:false + mirror ke sinyal
+  `state.priceLog/priceInvert/priceLocked`), `view.resetPriceScale` (buka kunci + auto-fit).
+- `panzoom.ts`: wheel pada chart — `Shift+wheel` = pan horizontal ~3 bar, `Ctrl/Cmd+wheel` = intent baru
+  `zoomBoth` (waktu+harga di kursor), wheel biasa = zoom waktu (unchanged). Drag sumbu Y tetap zoom harga.
+- `app.ts`: `←/→` = `view.panBars` ±1 bar, `Ctrl+←/→` = ±10 bar; `Alt+L/I/K` mode skala, `Alt+G` buka
+  dialog go-to-date (`#gotoModal` + `datetime-local`, lompat via binary search ke `bars.t`, terekam);
+  `onViewIntent` handle `zoomBoth` (dua dispatch dalam satu grup riwayat).
+- `axis.ts`: badge harga terakhir di sumbu Y kini berwarna sesuai arah candle terakhir (bull/bear).
+- `chart.html`: modal `#gotoModal` + baris shortcut baru di tabel.
+- Tes: `cd web && npm test` → **23 pass** (tambah: panBars/goToIndex undo, setPriceMode record:false,
+  resetPriceScale, round-trip log/invert `yToScreen↔screenToY`, yLocked abaikan fitY).
+- Ditunda (catat di ui-proposal.md): percent scale, session break non-TPO; context menu sumbu = TV-3.
+- Berikutnya: **TV-3** — context menu klik-kanan 4 target (area chart / objek / sumbu harga / sumbu waktu), lihat ui-proposal.md §3.5 & §7.
 
 ## Data Kunci
 

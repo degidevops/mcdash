@@ -12,6 +12,11 @@
 > (sumber, grup TF, undo/redo/fullscreen), **legend kiri-atas** (simbol·TF·sumber, OHLC/Chg/Vol, baris TPO
 > + POC/VAH/VAL) menggantikan info box, drawing toolbar bergrup flyout, hotkey baru + dialog pemetaan
 > lama→baru. 17 tes pass; detail di `CLAUDE.md` (M4).
+>
+> **TV-2 ✅ SELESAI (2026-12-02)** — navigasi & skala ala TradingView: pan per-bar (`←/→`, Ctrl=10),
+> Shift+wheel geser waktu, Ctrl+wheel zoom area fokus, skala log/invert/lock (`Alt+L/I/K`, transform di
+> `Viewport`), go-to-date (`Alt+G`, dialog + `view.goToIndex`), dbl-click sumbu Y auto-fit, badge harga
+> terakhir sesuai arah candle. 23 tes pass; detail di `CLAUDE.md` (M4).
 > Dokumen ini **menggantikan** draf sebelumnya yang beracuan DeepCharts (2026-11-25) — draf lama
 > masih tersedia di riwayat git (commit `5a90e52`). Bagian arsitektur (kernel + registry aksi +
 > layer) dari draf lama **dipertahankan** karena tidak terikat acuan UI.
@@ -370,7 +375,7 @@ Aturan inti (dari draf lama):
 |---|---|---|
 | **TV-0** ✅ SELESAI 2026-12-02 | Kernel signal + `ChartState` + registry aksi + **undo/redo**; pindahkan seluruh mutasi state `app.ts` ke aksi; tes unit undo/validasi | **TERPENUHI**: semua perubahan state lewat `dispatch`; `Ctrl+Z/Y` berfungsi untuk drawing & viewport; 16 tes unit pass |
 | **TV-1** ✅ SELESAI 2026-12-02 | Reskin shell: top bar gelap TV (ikon, urutan TV), token visual (bagian 4), **legend** kiri-atas menggantikan info box, drawing toolbar dikelompokkan flyout, bar bawah dipertahankan; migrasi hotkey (3.8) + dialog pemetaan lama→baru | **TERPENUHI**: token TV Dark di `:root`, top bar & legend & flyout jalan (17 tes pass, tsc clean); hotkey baru aktif + dialog pemetaan muncul sekali |
-| **TV-2** | Interaksi skala & navigasi: zoom harga via sumbu, dbl-click auto-fit, log/invert/lock/reset, Ctrl+Shift wheel, panah per-bar, go-to-date, Alt+R | Daftar periksa 3.4 lulus manual |
+| **TV-2** ✅ SELESAI 2026-12-02 | Interaksi skala & navigasi: zoom harga via sumbu, dbl-click auto-fit, log/invert/lock/reset, Ctrl+Shift wheel, panah per-bar, go-to-date, Alt+R | **TERPENUHI**: `←/→` geser 1 bar (Ctrl=10), Shift+wheel geser waktu, Ctrl+wheel zoom area fokus, Alt+L/I/K mode skala (log/invert/lock di `Viewport`, transformasi di `yToScreen/screenToY`), Alt+G go-to-date (dialog + binary search), dbl-click sumbu Y auto-fit, badge harga terakhir sesuai arah candle; 23 tes pass. Ditunda: percent scale & session break non-TPO; context menu sumbu = TV-3 |
 | **TV-3** | Context menu 4 target (3.5) — item dari registry | Semua aksi menu ada di registry; menu sumbu & objek benar per konteks |
 | **TV-4** | Sistem drawing lengkap: ray/extended/cross line, ellipse, text, measure; properties dialog per objek; magnet (Ctrl sementara + mode); clone/multi-select/constrain; lock/hide-all; preset default per tool | Tiap tool dapat dibuat/diedit/di-clone/di-lock/di-undo dan bertahan setelah reload |
 | **TV-5** | Chart style lain (hollow, bars, line, area) + baseline/Heikin Ashi bila diminta; chart style di top bar & settings | Semua gaya render 60fps pada 20k bar [I] |

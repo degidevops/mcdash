@@ -53,10 +53,10 @@ export class AxisRenderer {
       ctx.fillText(fmtPrice(p, dec), 7 * dpr, y);
     }
 
-    // Current price marker — gaya DeepChart: badge teal terisi (arah dilihat dari candle/legend)
+    // Current price marker — gaya TV: badge terisi dengan warna arah candle terakhir (TV-2)
     if (lastPrice > 0 && lastPrice >= vp.yMin && lastPrice <= vp.yMax) {
       const y = Math.round(vp.yToScreen(lastPrice));
-      const bg = '#26A69A';
+      const bg = lastPrice >= openPrice ? BULL_COLOR : BEAR_COLOR;
       const h2 = 10 * dpr;
 
       ctx.fillStyle = bg;

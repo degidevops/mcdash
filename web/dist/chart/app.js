@@ -100,6 +100,9 @@ export class ChartApp {
     shortcutsModalEl;
     srcSelEl = null;
     btnCloseShortcutsEl;
+    // TV-2: dialog go-to-date
+    gotoModalEl;
+    gotoInputEl;
     chartMainEl;
     btnClearDrawingsEl;
     btnDeleteSelectedEl = null;
@@ -235,6 +238,8 @@ export class ChartApp {
         history.setOnChange(() => this.updateUndoRedoBtns());
         this.updateUndoRedoBtns();
         this.btnCloseShortcutsEl = document.getElementById('btnCloseShortcuts');
+        this.gotoModalEl = document.getElementById('gotoModal');
+        this.gotoInputEl = document.getElementById('gotoInput');
         this.srcSelEl = document.getElementById('srcSel');
         this.chartMainEl = document.getElementById('chartMain');
         this.btnClearDrawingsEl = document.getElementById('btnClearDrawings');
@@ -431,6 +436,8 @@ export class ChartApp {
         this.bindTopActions();
         this.bindLegend();
         this.bindBottomToolbar();
+        // TV-2: dialog go-to-date
+        this.bindGoToDialog();
         // Keyboard shortcuts
         this.bindKeyboard();
         // Start render loop immediately
@@ -1074,8 +1081,9 @@ export class ChartApp {
                         dispatch('view.zoom', { factor: 1 / 1.15, anchorPx: this.vp.w / 2, followOff: true });
                     else if (e.key === 'ArrowDown')
                         dispatch('view.zoom', { factor: 1.15, anchorPx: this.vp.w / 2, followOff: true });
+                    // TV-2: Ctrl+←/→ = geser cepat 10 bar
                     else
-                        dispatch('view.pan', { dxPx: e.key === 'ArrowLeft' ? 500 : -500, dyPx: 0, followOff: true });
+                        dispatch('view.panBars', { bars: e.key === 'ArrowLeft' ? -10 : 10, followOff: true });
                     return;
                 }
             }
@@ -1119,6 +1127,27 @@ export class ChartApp {
                     dispatch('view.resetToLive', {});
                     return;
                 }
+                // TV-2: mode skala harga & go-to-date
+                if (k === 'l') {
+                    e.preventDefault();
+                    dispatch('view.setPriceMode', { log: !state.priceLog() }, { record: false });
+                    return;
+                }
+                if (k === 'i') {
+                    e.preventDefault();
+                    dispatch('view.setPriceMode', { invert: !state.priceInvert() }, { record: false });
+                    return;
+                }
+                if (k === 'k') {
+                    e.preventDefault();
+                    dispatch('view.setPriceMode', { locked: !state.priceLocked() }, { record: false });
+                    return;
+                }
+                if (k === 'g') {
+                    e.preventDefault();
+                    this.openGoToDialog();
+                    return;
+                }
             }
             switch (e.key) {
                 case '1':
@@ -1156,10 +1185,11 @@ export class ChartApp {
                     dispatch('view.zoom', { factor: 1.15, anchorPx: this.vp.w / 2, followOff: true });
                     break;
                 case 'ArrowLeft':
-                    dispatch('view.pan', { dxPx: 50, dyPx: 0, followOff: true });
+                    // TV-2: pan per-bar (1 bar ke masa lalu)
+                    dispatch('view.panBars', { bars: -1, followOff: true });
                     break;
                 case 'ArrowRight':
-                    dispatch('view.pan', { dxPx: -50, dyPx: 0, followOff: true });
+                    dispatch('view.panBars', { bars: 1, followOff: true });
                     break;
                 case 'p':
                 case 'P':
@@ -1351,6 +1381,56 @@ export class ChartApp {
         this.tfGroupEl.querySelectorAll('button[data-tf]').forEach(b => {
             b.classList.toggle('on', parseInt(b.dataset['tf'], 10) === tf);
         });
+    }
+    /** TV-2: dialog "Ke tanggal…" (Alt+G) — lompat ke bar yang mendekati waktu yang dipilih. */
+    openGoToDialog() {
+        if (!this.gotoModalEl || !this.gotoInputEl)
+            return;
+        const last = this.bars.len > 0 ? this.bars.t[this.bars.len - 1] : Date.now() / 1000;
+        const d = new Date(last * 1000);
+        const pad = (n) => String(n).padStart(2, '0');
+        this.gotoInputEl.value = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+        this.gotoModalEl.classList.add('open');
+        this.gotoInputEl.focus();
+    }
+    bindGoToDialog() {
+        if (!this.gotoModalEl || !this.gotoInputEl)
+            return;
+        const close = () => this.gotoModalEl.classList.remove('open');
+        const jump = () => {
+            const v = this.gotoInputEl.value;
+            if (!v)
+                return;
+            const ts = Math.floor(new Date(v).getTime() / 1000);
+            if (!Number.isFinite(ts) || this.bars.len === 0)
+                return;
+            // binary search: index pertama dengan t >= ts (bila semua lebih kecil → bar terakhir)
+            let lo = 0, hi = this.bars.len - 1, ans = this.bars.len - 1;
+            while (lo <= hi) {
+                const mid = (lo + hi) >> 1;
+                if (this.bars.t[mid] >= ts) {
+                    ans = mid;
+                    hi = mid - 1;
+                }
+                else
+                    lo = mid + 1;
+            }
+            dispatch('view.goToIndex', { index: ans });
+            close();
+        };
+        document.getElementById('gotoOk')?.addEventListener('click', jump);
+        document.getElementById('gotoCancel')?.addEventListener('click', close);
+        document.getElementById('btnCloseGoto')?.addEventListener('click', close);
+        this.gotoInputEl.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                jump();
+            }
+            if (e.key === 'Escape')
+                close();
+        });
+        this.gotoModalEl.addEventListener('click', (e) => { if (e.target === this.gotoModalEl)
+            close(); });
     }
     bindTfGroup() {
         if (!this.tfGroupEl)
@@ -1954,6 +2034,11 @@ export class ChartApp {
                 break;
             case 'zoomYCenter':
                 dispatch('view.zoomYCenter', { factor: intent.factor }, { group });
+                break;
+            case 'zoomBoth':
+                // TV-2: Ctrl+wheel — zoom waktu + harga sekaligus di titik kursor (satu entri riwayat)
+                dispatch('view.zoom', { factor: intent.factor, anchorPx: intent.anchorPx, followOff: intent.followOff }, { group });
+                dispatch('view.zoomYAt', { factor: intent.factor, anchorPy: intent.anchorPy }, { group });
                 break;
             case 'autoFitY':
                 dispatch('view.setAutoFitY', { on: intent.on }, { record: false });

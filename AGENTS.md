@@ -13,7 +13,7 @@ cargo build --release --bin mcdash
 cd web && npm test            # 16 tes unit frontend (kernel signal + registry aksi/undo-redo)
 ```
 
-## Status: M3 — Professional Trading Chart (SELESAI) → M4 aktif (TV-0 & TV-1 SELESAI)
+## Status: M3 — Professional Trading Chart (SELESAI) → M4 aktif (TV-0, TV-1, TV-2 SELESAI)
 - Halaman `/chart` — full professional trading chart bergaya ATAS/DeepChart
 - Phase 1: Candlestick + Volume + Zoom/Pan + Realtime (✅ Selesai)
 - Phase 2: Crosshair + Multi-TF + Info Box + Y-Drag + Auto-Follow (✅ Selesai)
@@ -33,5 +33,11 @@ cd web && npm test            # 16 tes unit frontend (kernel signal + registry a
     info box, drawing toolbar bergrup flyout (garis: trendline/hline/vline), hotkey baru (Alt+T/H/V/F,
     Alt+Shift+R, Ctrl+Alt+H, Ctrl+↑/↓/←/→, Alt+S, Alt+R) + dialog pemetaan lama→baru saat pertama kali;
     17 tes pass.
-  - Berikutnya: **TV-2** (lihat tabel fase di `.agents/docs/ui-proposal.md` §7).
+  - **TV-2 ✅ SELESAI (2026-12-02)**: navigasi & skala ala TradingView — `←/→` geser 1 bar (Ctrl=10 bar),
+    `Shift+wheel` geser waktu, `Ctrl+wheel` zoom area fokus (waktu+harga di kursor, satu entri undo),
+    mode skala harga log (`Alt+L`) / invert (`Alt+I`) / lock (`Alt+K`) di `Viewport` (transformasi di
+    `yToScreen/screenToY`, `fitY` diabaikan saat locked), `Alt+G` go-to-date (dialog + aksi
+    `view.goToIndex` yang bisa di-undo), dbl-click sumbu Y = auto-fit, badge harga terakhir di sumbu
+    mengikuti arah candle (hijau/merah); 23 tes pass.
+  - Berikutnya: **TV-3** (context menu klik-kanan 4 target) — lihat tabel fase di `.agents/docs/ui-proposal.md` §7).
 - Bahasa respons: **Bahasa Indonesia**

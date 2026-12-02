@@ -136,4 +136,64 @@ export function registerViewActions(reg: ActionRegistry): void {
       ctx.api.afterViewportChange();
     },
   });
+
+  // ---- TV-2: navigasi per-bar, zoom harga di kursor, mode skala, go-to-date ----
+
+  reg.register<{ bars: number; followOff?: boolean }>({
+    id: 'view.panBars',
+    label: 'Geser per-bar',
+    run: ({ bars, followOff }, ctx) =>
+      vpPatch(ctx, () => {
+        const vp = ctx.api.viewport();
+        vp.xMin += bars;
+        vp.xMax += bars;
+      }, followOff ? false : undefined),
+  });
+
+  reg.register<{ factor: number; anchorPy: number }>({
+    id: 'view.zoomYAt',
+    label: 'Zoom harga di kursor',
+    run: ({ factor, anchorPy }, ctx) =>
+      vpPatch(ctx, () => {
+        const vp = ctx.api.viewport();
+        vp.zoomY(factor, anchorPy);
+        vp.autoFitY = false;
+      }, undefined),
+  });
+
+  reg.register<{ index: number; margin?: number }>({
+    id: 'view.goToIndex',
+    label: 'Ke bar tertentu',
+    run: ({ index, margin }, ctx) =>
+      vpPatch(ctx, () => {
+        ctx.api.viewport().scrollToIndex(index, margin ?? 5);
+      }, false),
+  });
+
+  reg.register<{ log?: boolean; invert?: boolean; locked?: boolean }>({
+    id: 'view.setPriceMode',
+    label: 'Mode skala harga',
+    run: ({ log, invert, locked }, ctx) => {
+      const vp = ctx.api.viewport();
+      vp.setPriceMode({ logY: log, invertY: invert, yLocked: locked });
+      if (log !== undefined) ctx.state.priceLog.set(vp.logY);
+      if (invert !== undefined) ctx.state.priceInvert.set(vp.invertY);
+      if (locked !== undefined) ctx.state.priceLocked.set(vp.yLocked);
+      ctx.api.markDirty();
+    },
+  });
+
+  reg.register<{}>({
+    id: 'view.resetPriceScale',
+    label: 'Reset skala harga',
+    run: (_args, ctx) => {
+      const vp = ctx.api.viewport();
+      vp.yLocked = false;
+      vp.autoFitY = true;
+      ctx.api.fitYToVisible();
+      ctx.state.priceLocked.set(false);
+      ctx.state.viewport.set(snapViewport(vp));
+      ctx.api.afterViewportChange();
+    },
+  });
 }
