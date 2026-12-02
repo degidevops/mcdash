@@ -188,6 +188,39 @@ a.tb-ic{text-decoration:none}
 .ctx-item{display:block;width:100%;text-align:left;background:none;border:none;color:var(--tx);font-size:12px;padding:6px 10px;border-radius:4px;cursor:pointer;white-space:nowrap}
 .ctx-item:hover:not(:disabled){background:var(--hover)}
 .ctx-item:disabled{color:var(--mu);cursor:default}
+/* Porting TV: floating toolbar saat objek terpilih */
+.float-bar{position:absolute;z-index:8;display:flex;align-items:center;gap:2px;background:var(--panel);border:1px solid var(--bd);border-radius:6px;padding:3px 4px;box-shadow:0 4px 14px rgba(0,0,0,.45);transform:translate(-50%,-120%)}
+.fb-btn{min-width:26px;height:24px;display:flex;align-items:center;justify-content:center;background:none;border:none;border-radius:4px;color:var(--tx);cursor:pointer;font-size:12px;padding:0 4px}
+.fb-btn:hover{background:var(--hover)}
+.fb-btn.fb-del{color:#EF5350}
+.fb-sep{width:1px;height:16px;background:var(--bd);margin:0 2px}
+/* Porting TV: object tree panel kanan */
+.chart-area{position:relative}
+.obj-tree{position:absolute;top:0;right:0;bottom:0;width:230px;background:var(--panel);border-left:1px solid var(--bd);z-index:9;display:flex;flex-direction:column}
+.ot-head{display:flex;align-items:center;justify-content:space-between;padding:8px 10px;font:700 12px var(--mono);color:var(--tx);border-bottom:1px solid var(--bd)}
+.ot-head button{background:none;border:none;color:var(--mu);cursor:pointer;font-size:12px}
+.ot-head button:hover{color:var(--tx)}
+.ot-body{flex:1;overflow-y:auto;padding:4px 0}
+.ot-cap{padding:6px 10px 2px;font:700 10px var(--mono);color:var(--mu);text-transform:uppercase;letter-spacing:.06em}
+.ot-row{display:flex;align-items:center;gap:4px;padding:4px 8px;font:500 12px var(--mono);color:var(--tx);cursor:pointer}
+.ot-row:hover{background:var(--hover)}
+.ot-row.sel{background:var(--hover);box-shadow:inset 2px 0 0 var(--accent)}
+.ot-row .ot-name{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ot-row button{background:none;border:none;cursor:pointer;font-size:12px;padding:2px 3px;border-radius:3px;color:var(--mu)}
+.ot-row button:hover{background:var(--bd);color:var(--tx)}
+.ot-empty{padding:10px;font:500 11px var(--mono);color:var(--mu)}
+.ot-foot{display:flex;border-top:1px solid var(--bd)}
+.ot-foot button{flex:1;background:none;border:none;border-right:1px solid var(--bd);padding:7px 0;font:600 10px var(--mono);color:var(--mu);cursor:pointer}
+.ot-foot button:last-child{border-right:none}
+.ot-foot button:hover{background:var(--hover);color:var(--tx)}
+.ot-foot button.danger{color:#EF5350}
+/* Porting TV: menu ⋯ di drawing toolbar */
+.dt-more-wrap{position:relative}
+.dt-more-menu{position:absolute;left:40px;bottom:0;background:var(--panel);border:1px solid var(--bd);border-radius:6px;min-width:190px;padding:4px;box-shadow:0 4px 14px rgba(0,0,0,.45);z-index:20;display:flex;flex-direction:column}
+.dt-more-menu button{background:none;border:none;text-align:left;padding:6px 8px;font:500 12px var(--mono);color:var(--tx);border-radius:4px;cursor:pointer;white-space:nowrap}
+.dt-more-menu button:hover{background:var(--hover)}
+.dt-more-menu button.danger{color:#EF5350}
+.hidden{display:none !important}
 .modal-overlay{display:none;position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,0.7);z-index:100;align-items:center;justify-content:center}
 .modal-overlay.open{display:flex}
 .modal{background:var(--bg2);border:1px solid var(--bd2);border-radius:6px;width:90%;max-width:440px;padding:16px 20px;box-shadow:0 8px 24px rgba(0,0,0,0.6)}
@@ -237,6 +270,9 @@ a.tb-ic{text-decoration:none}
       </button>
       <button id="btnRedo" class="tb-ic" title="Redo (Ctrl+Shift+Z / Ctrl+Y)" disabled>
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg>
+      </button>
+      <button id="btnObjTree" class="tb-ic" title="Object tree — daftar semua objek & overlay">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
       </button>
       <div class="hd-sep"></div>
       <button id="btnChartSet" class="tb-ic" title="Pengaturan chart & candle (S)">
@@ -356,6 +392,16 @@ a.tb-ic{text-decoration:none}
         <button class="dt-btn on" data-tool="select" title="Cursor / Select (V, Esc)">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 4l7 17 2.5-6.5L20 12z"/></svg>
         </button>
+        <button class="dt-btn" data-cursor="pointer" title="Pointer — klik memilih objek saja">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11V5a1.5 1.5 0 0 1 3 0v5m0-2a1.5 1.5 0 0 1 3 0v2m0-1a1.5 1.5 0 0 1 3 0v4c0 4-2.5 7-6.5 7-2.5 0-4-1-5.5-3L4.6 13c-.8-1.2.8-2.6 2-1.7L9 13z"/></svg>
+        </button>
+        <button class="dt-btn" data-cursor="hand" title="Hand — geser chart dengan drag">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 12V6a1.5 1.5 0 0 1 3 0v5m0-3a1.5 1.5 0 0 1 3 0v3m0-2a1.5 1.5 0 0 1 3 0v5a6 6 0 0 1-6 6h-.5c-2.5 0-4-1.2-5.3-3.2L5 14.5c-.7-1 .5-2.2 1.6-1.5L8 14z"/></svg>
+        </button>
+        <button class="dt-btn" id="btnStay" title="Tetap dalam mode drawing setelah objek dibuat (Stay in drawing mode)">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3v12m0 0l-4-4m4 4l4-4"/><path d="M5 21h14"/></svg>
+        </button>
+        <div class="dt-sep"></div>
         <div class="dt-grp" data-grp="lines">
           <div class="dt-main-row">
             <button class="dt-btn dt-main" data-tool="trendline" title="Garis: Trend line (Alt+T) — klik caret untuk opsi garis lain">
@@ -412,6 +458,16 @@ a.tb-ic{text-decoration:none}
         <button class="dt-btn dt-clear" id="btnClearDrawings" title="Hapus Semua Gambar (Clear All)">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M10 11v6M14 11v6"/></svg>
         </button>
+        <div class="dt-more-wrap">
+          <button class="dt-btn" id="btnDrawMore" title="Opsi drawing lainnya">⋯</button>
+          <div class="dt-more-menu hidden" id="dtMoreMenu">
+            <button data-act="stay" id="mmStay">☑ Tetap di mode drawing</button>
+            <button data-act="lockAll">Kunci semua objek</button>
+            <button data-act="hideAll" id="mmHideAll">Sembunyikan semua</button>
+            <button data-act="showAll" id="mmShowAll">Tampilkan semua</button>
+            <button data-act="eraseAll" class="danger">Hapus semua objek</button>
+          </div>
+        </div>
       </div>
       <div class="chart-main" id="chartMain">
         <canvas id="glCanvas"></canvas>
@@ -432,8 +488,31 @@ a.tb-ic{text-decoration:none}
         <div class="brand">mcdash®</div>
         <div class="status" id="status"></div>
         <button class="btn-follow hidden" id="btnFollow" title="Auto-scroll / Ke Bar Terbaru (Home)">&#9654;&#9654; Live</button>
+        <!-- Porting TV: floating toolbar saat objek terpilih (muncul di dekat objek) -->
+        <div class="float-bar hidden" id="floatBar">
+          <button class="fb-btn" id="fbColor" title="Warna"><span class="dt-color-dot" id="fbColorDot"></span></button>
+          <button class="fb-btn" id="fbWMinus" title="Lebih tipis">−</button>
+          <button class="fb-btn" id="fbWPlus" title="Lebih tebal">+</button>
+          <button class="fb-btn" id="fbDash" title="Garis putus-putus">╌</button>
+          <button class="fb-btn" id="fbExtend" title="Perpanjang garis (extend)">↔</button>
+          <span class="fb-sep"></span>
+          <button class="fb-btn" id="fbLock" title="Kunci">🔒</button>
+          <button class="fb-btn" id="fbHide" title="Sembunyikan">👁</button>
+          <button class="fb-btn" id="fbProps" title="Properti…">⚙</button>
+          <button class="fb-btn fb-del" id="fbDel" title="Hapus (Del)">🗑</button>
+        </div>
       </div>
       <div class="y-axis" id="yAxis" title="Drag: zoom harga | Double click: auto-fit"><canvas id="yCanvas"></canvas></div>
+    </div>
+    <!-- Porting TV: object tree — daftar objek & overlay ala TradingView -->
+    <div class="obj-tree hidden" id="objTreePanel">
+      <div class="ot-head"><span>Objects</span><button id="objTreeClose" title="Tutup">✕</button></div>
+      <div class="ot-body" id="objTreeList"></div>
+      <div class="ot-foot">
+        <button id="otHideAll" title="Sembunyikan semua objek">Hide all</button>
+        <button id="otShowAll" title="Tampilkan semua objek">Show all</button>
+        <button id="otRemoveAll" class="danger" title="Hapus semua objek">Remove all</button>
+      </div>
     </div>
     <div class="x-row">
       <div class="x-pad-l"></div>

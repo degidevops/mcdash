@@ -62,6 +62,10 @@ export const state = {
   magnetMode: signal<'off' | 'weak' | 'strong'>('off'),
   /** TV-4: clipboard internal untuk Ctrl+C / Ctrl+V objek gambar. */
   clipboard: signal<Drawing[]>([]),
+  /** Porting TV: mode kursor — 'cross' (buat/pilih), 'pointer' (pilih saja), 'hand' (geser chart). */
+  cursorMode: signal<'cross' | 'pointer' | 'hand'>('cross'),
+  /** Porting TV: tetap dalam mode drawing setelah objek dibuat (tool tidak nonaktif). */
+  stayInMode: signal<boolean>(false),
   settings: signal<ChartSettingsData>({ ...DEFAULT_SETTINGS }),
   // TV-2: mode skala harga (mirror dari Viewport, untuk UI menu & tes)
   priceLog: signal<boolean>(false),

@@ -499,3 +499,63 @@ test('TV-4 fmtDur: format durasi measure', () => {
   assert.equal(fmtDur(90000), '25j');
   assert.equal(fmtDur(86400 * 3), '3hr');
 });
+
+// ===== Porting TV: object tree actions =====
+test('porting: setVisible/setLocked terekam & bisa undo/redo', () => {
+  const { vp, store, api } = setupFresh();
+  void vp;
+  const t0 = 1_700_000_000;
+  const d = createDrawing('hline', [{ time: t0, price: 100 }]);
+  dispatch('drawing.add', { drawing: d });
+  assert.equal(store.getDrawing(d.id).visible, true);
+  dispatch('drawing.setVisible', { id: d.id, visible: false });
+  assert.equal(store.getDrawing(d.id).visible, false);
+  dispatch('drawing.setLocked', { id: d.id, locked: true });
+  assert.equal(store.getDrawing(d.id).locked, true);
+  history.undo(); // buka lock
+  assert.equal(store.getDrawing(d.id).locked, false);
+  history.undo(); // tampilkan lagi
+  assert.equal(store.getDrawing(d.id).visible, true);
+  history.redo(); history.redo();
+  assert.equal(store.getDrawing(d.id).visible, false);
+  assert.equal(store.getDrawing(d.id).locked, true);
+  void api;
+});
+
+test('porting: setAllVisible & lockAll terekam dan bisa di-undo', () => {
+  const { store } = setupFresh();
+  const t0 = 1_700_000_000;
+  for (let i = 0; i < 3; i++) dispatch('drawing.add', { drawing: createDrawing('hline', [{ time: t0 + i * 60, price: 100 + i }]) });
+  dispatch('drawing.setAllVisible', { visible: false });
+  dispatch('drawing.lockAll', { locked: true });
+  assert.ok(store.drawings.every(d => !d.visible && d.locked));
+  history.undo(); // batal lockAll
+  assert.ok(store.drawings.every(d => !d.locked));
+  history.undo(); // batal setAllVisible
+  assert.ok(store.drawings.every(d => d.visible));
+});
+
+test('porting: setAllVisible mengembalikan visible lama saat undo', () => {
+  const { store } = setupFresh();
+  const t0 = 1_700_000_000;
+  const a = createDrawing('hline', [{ time: t0, price: 100 }]);
+  const b = createDrawing('vline', [{ time: t0 + 60, price: 100 }]);
+  dispatch('drawing.add', { drawing: a });
+  dispatch('drawing.add', { drawing: b });
+  dispatch('drawing.setVisible', { id: a.id, visible: false }); // a sudah hidden
+  dispatch('drawing.setAllVisible', { visible: false });
+  assert.equal(store.getDrawing(a.id).visible, false);
+  assert.equal(store.getDrawing(b.id).visible, false);
+  history.undo(); // batal setAllVisible → a tetap false, b kembali true
+  assert.equal(store.getDrawing(a.id).visible, false);
+  assert.equal(store.getDrawing(b.id).visible, true);
+});
+
+test('porting: cursorMode & stayInMode tidak terekam di riwayat', () => {
+  setupFresh();
+  dispatch('drawing.setCursorMode', { mode: 'hand' }, { record: false });
+  dispatch('drawing.setStayInMode', { on: true }, { record: false });
+  assert.equal(state.cursorMode(), 'hand');
+  assert.equal(state.stayInMode(), true);
+  assert.equal(history.canUndo(), false); // tidak ada entri baru
+});

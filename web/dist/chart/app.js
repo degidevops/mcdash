@@ -117,6 +117,15 @@ export class ChartApp {
     btnClearDrawingsEl;
     btnDeleteSelectedEl = null;
     btnDrawColorEl = null;
+    // Porting TV: object tree + floating toolbar + mode kursor/stay
+    btnObjTreeEl = null;
+    objTreePanelEl = null;
+    objTreeListEl = null;
+    floatBarEl = null;
+    fbColorDotEl = null;
+    btnStayEl = null;
+    btnDrawMoreEl = null;
+    dtMoreMenuEl = null;
     dtColorDotEl = null;
     // Bottom toolbar (gaya DeepChart): toggle TPO/nPOC/Huruf/Volume + switch Live
     btHintEl = null;
@@ -261,6 +270,14 @@ export class ChartApp {
         this.chartMainEl = document.getElementById('chartMain');
         this.btnClearDrawingsEl = document.getElementById('btnClearDrawings');
         this.btnDeleteSelectedEl = document.getElementById('btnDeleteSelected');
+        this.btnObjTreeEl = document.getElementById('btnObjTree');
+        this.objTreePanelEl = document.getElementById('objTreePanel');
+        this.objTreeListEl = document.getElementById('objTreeList');
+        this.floatBarEl = document.getElementById('floatBar');
+        this.fbColorDotEl = document.getElementById('fbColorDot');
+        this.btnStayEl = document.getElementById('btnStay');
+        this.btnDrawMoreEl = document.getElementById('btnDrawMore');
+        this.dtMoreMenuEl = document.getElementById('dtMoreMenu');
         this.btnDrawColorEl = document.getElementById('btnDrawColor');
         this.dtColorDotEl = document.getElementById('dtColorDot');
         // Bottom toolbar (gaya DeepChart: radio TPO + nPOC/Huruf/Volume + switch Live)
@@ -280,6 +297,8 @@ export class ChartApp {
         }
         catch { /* abaikan */ }
         this.bindDrawingUI();
+        this.bindObjectTree();
+        this.bindFloatBar();
         this.bindDrawingMouse();
         this.bindDrawingTouch();
         this.ctxMenu = new ContextMenu();
@@ -1345,6 +1364,16 @@ export class ChartApp {
                 const btn = e.target.closest('.dt-btn');
                 if (!btn)
                     return;
+                // Porting TV: mode kursor pointer/hand
+                const cursor = btn.dataset['cursor'];
+                if (cursor) {
+                    dispatch('drawing.setCursorMode', { mode: cursor }, { record: false });
+                    return;
+                }
+                if (btn.id === 'btnStay') {
+                    dispatch('drawing.setStayInMode', { on: !state.stayInMode() }, { record: false });
+                    return;
+                }
                 const tool = btn.dataset['tool'];
                 if (tool === 'select') {
                     this.setTool(null);
@@ -1380,6 +1409,42 @@ export class ChartApp {
             this.btnDeleteSelectedEl.addEventListener('click', () => {
                 if (this.drawingStore.selectedIds.length > 0) {
                     dispatch('drawing.removeMany', { ids: [...this.drawingStore.selectedIds] });
+                }
+            });
+        }
+        // Porting TV: menu ⋯ di drawing toolbar
+        if (this.btnDrawMoreEl && this.dtMoreMenuEl) {
+            this.btnDrawMoreEl.addEventListener('click', (e) => {
+                e.stopPropagation();
+                this.dtMoreMenuEl.classList.toggle('hidden');
+            });
+            this.dtMoreMenuEl.querySelectorAll('button[data-act]').forEach(b => {
+                b.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    this.dtMoreMenuEl.classList.add('hidden');
+                    const act = b.dataset['act'];
+                    if (act === 'stay')
+                        dispatch('drawing.setStayInMode', { on: !state.stayInMode() }, { record: false });
+                    else if (act === 'lockAll')
+                        dispatch('drawing.lockAll', { locked: true });
+                    else if (act === 'hideAll') {
+                        dispatch('drawing.setAllVisible', { visible: false });
+                        dispatch('drawing.toggleHiddenAll', { on: true }, { record: false });
+                    }
+                    else if (act === 'showAll') {
+                        dispatch('drawing.setAllVisible', { visible: true });
+                        dispatch('drawing.toggleHiddenAll', { on: false }, { record: false });
+                    }
+                    else if (act === 'eraseAll') {
+                        const ids = this.drawingStore.drawings.map(d => d.id);
+                        if (ids.length)
+                            dispatch('drawing.removeMany', { ids });
+                    }
+                });
+            });
+            document.addEventListener('mousedown', (e) => {
+                if (this.dtMoreMenuEl && !e.target.closest('.dt-more-wrap')) {
+                    this.dtMoreMenuEl.classList.add('hidden');
                 }
             });
         }
@@ -1438,6 +1503,244 @@ export class ChartApp {
                 btn.classList.remove('on');
             }
         });
+        // Porting TV: mode kursor & stay-in-mode
+        document.querySelectorAll('#drawToolbar .dt-btn[data-cursor]').forEach(btn => {
+            btn.classList.toggle('on', btn.dataset['cursor'] === state.cursorMode() && !active);
+        });
+        if (this.btnStayEl)
+            this.btnStayEl.classList.toggle('on', state.stayInMode());
+        const mmStay = document.getElementById('mmStay');
+        if (mmStay)
+            mmStay.textContent = `${state.stayInMode() ? '☑' : '☐'} Tetap di mode drawing`;
+        const mmHide = document.getElementById('mmHideAll');
+        if (mmHide)
+            mmHide.textContent = state.drawingsHiddenAll() ? 'Tampilkan semua' : 'Sembunyikan semua';
+    }
+    // ===== Porting TV: object tree (panel kanan) =====
+    otLabel(type) {
+        return {
+            trendline: 'Trend Line', ray: 'Ray', hline: 'Horizontal Line', vline: 'Vertical Line',
+            crossline: 'Cross Line', fibonacci: 'Fib Retracement', rectangle: 'Rectangle',
+            ellipse: 'Ellipse', text: 'Text', measure: 'Measure',
+        }[type] ?? type;
+    }
+    bindObjectTree() {
+        this.btnObjTreeEl?.addEventListener('click', () => {
+            this.objTreePanelEl?.classList.toggle('hidden');
+            this.renderObjTree();
+        });
+        document.getElementById('objTreeClose')?.addEventListener('click', () => this.objTreePanelEl?.classList.add('hidden'));
+        document.getElementById('otHideAll')?.addEventListener('click', () => {
+            dispatch('drawing.setAllVisible', { visible: false });
+            dispatch('drawing.toggleHiddenAll', { on: true }, { record: false });
+        });
+        document.getElementById('otShowAll')?.addEventListener('click', () => {
+            dispatch('drawing.setAllVisible', { visible: true });
+            dispatch('drawing.toggleHiddenAll', { on: false }, { record: false });
+        });
+        document.getElementById('otRemoveAll')?.addEventListener('click', () => {
+            const ids = this.drawingStore.drawings.map(d => d.id);
+            if (ids.length)
+                dispatch('drawing.removeMany', { ids });
+        });
+    }
+    renderObjTree() {
+        if (!this.objTreeListEl)
+            return;
+        const el = this.objTreeListEl;
+        el.innerHTML = '';
+        const mkRow = (name, visible, opts) => {
+            const row = document.createElement('div');
+            row.className = 'ot-row' + (opts.selected ? ' sel' : '');
+            const eye = document.createElement('button');
+            eye.textContent = visible ? '👁' : '🚫';
+            eye.title = visible ? 'Sembunyikan' : 'Tampilkan';
+            eye.addEventListener('click', (e) => { e.stopPropagation(); opts.onEye(); });
+            row.appendChild(eye);
+            const nm = document.createElement('span');
+            nm.className = 'ot-name';
+            nm.textContent = name;
+            nm.title = name;
+            nm.addEventListener('click', (e) => { e.stopPropagation(); opts.onName(); });
+            row.appendChild(nm);
+            if (opts.onLock) {
+                const lk = document.createElement('button');
+                lk.textContent = opts.locked ? '🔒' : '🔓';
+                lk.title = opts.locked ? 'Buka kunci' : 'Kunci';
+                lk.addEventListener('click', (e) => { e.stopPropagation(); opts.onLock(); });
+                row.appendChild(lk);
+            }
+            if (opts.onDel) {
+                const del = document.createElement('button');
+                del.textContent = '✕';
+                del.title = 'Hapus';
+                del.addEventListener('click', (e) => { e.stopPropagation(); opts.onDel(); });
+                row.appendChild(del);
+            }
+            el.appendChild(row);
+        };
+        const cap = (t) => {
+            const c = document.createElement('div');
+            c.className = 'ot-cap';
+            c.textContent = t;
+            el.appendChild(c);
+        };
+        // --- Overlays ---
+        cap('Overlays');
+        mkRow('Volume', state.indVolume(), {
+            onEye: () => dispatch('chart.setVolume', { on: !state.indVolume() }, { record: false }),
+            onName: () => dispatch('chart.setVolume', { on: !state.indVolume() }, { record: false }),
+        });
+        const profName = { S: 'TPO Sesi', D: 'TPO Harian', W: 'TPO Mingguan' };
+        for (const p of ['S', 'D', 'W']) {
+            const on = state.source() === 'main' && state.tpoProfile() === p;
+            mkRow(profName[p], on, {
+                onEye: () => { if (state.source() === 'main')
+                    dispatch('chart.setTpoProfile', { tag: on ? null : p }, { record: false }); },
+                onName: () => { if (state.source() === 'main')
+                    dispatch('chart.setTpoProfile', { tag: on ? null : p }, { record: false }); },
+            });
+        }
+        // --- Objects (drawings) ---
+        cap('Objects');
+        const counts = {};
+        let any = false;
+        for (const d of this.drawingStore.drawings) {
+            any = true;
+            counts[d.type] = (counts[d.type] ?? 0) + 1;
+            const name = `${this.otLabel(d.type)} ${counts[d.type]}`;
+            mkRow(name, d.visible && !state.drawingsHiddenAll(), {
+                selected: this.drawingStore.selectedIds.includes(d.id),
+                locked: d.locked,
+                onEye: () => dispatch('drawing.setVisible', { id: d.id, visible: !d.visible }),
+                onName: () => dispatch('drawing.select', { id: d.id }, { record: false }),
+                onLock: () => dispatch('drawing.setLocked', { id: d.id, locked: !d.locked }),
+                onDel: () => dispatch('drawing.remove', { id: d.id }),
+            });
+        }
+        if (!any) {
+            const em = document.createElement('div');
+            em.className = 'ot-empty';
+            em.textContent = 'Belum ada objek gambar';
+            el.appendChild(em);
+        }
+    }
+    // ===== Porting TV: floating toolbar saat objek terpilih =====
+    bindFloatBar() {
+        const id = (i) => document.getElementById(i);
+        id('fbColor')?.addEventListener('click', () => {
+            const sel = [...this.drawingStore.selectedIds];
+            if (!sel.length)
+                return;
+            const cur = this.drawingStore.getDrawing(sel[0])?.style.color ?? '#2962FF';
+            const idx = this.DRAW_COLORS.findIndex(c => c.toUpperCase() === cur.toUpperCase());
+            const next = this.DRAW_COLORS[(idx + 1) % this.DRAW_COLORS.length];
+            beginGroup('fb', 'Warna objek');
+            for (const sid of sel)
+                dispatch('drawing.mutate', { id: sid, apply: (d) => { d.style.color = next; } }, { group: 'fb' });
+            endGroup('fb');
+        });
+        const width = (delta) => {
+            const sel = [...this.drawingStore.selectedIds];
+            if (!sel.length)
+                return;
+            beginGroup('fb', 'Lebar garis');
+            for (const sid of sel)
+                dispatch('drawing.mutate', { id: sid, apply: (d) => { d.style.width = Math.min(5, Math.max(1, (d.style.width || 2) + delta)); } }, { group: 'fb' });
+            endGroup('fb');
+        };
+        id('fbWMinus')?.addEventListener('click', () => width(-1));
+        id('fbWPlus')?.addEventListener('click', () => width(1));
+        id('fbDash')?.addEventListener('click', () => {
+            const sel = [...this.drawingStore.selectedIds];
+            if (!sel.length)
+                return;
+            beginGroup('fb', 'Dash');
+            for (const sid of sel)
+                dispatch('drawing.mutate', { id: sid, apply: (d) => { d.style.dash = d.style.dash && d.style.dash.length ? undefined : [6, 4]; } }, { group: 'fb' });
+            endGroup('fb');
+        });
+        id('fbExtend')?.addEventListener('click', () => {
+            const sel = [...this.drawingStore.selectedIds];
+            if (!sel.length)
+                return;
+            beginGroup('fb', 'Extend');
+            for (const sid of sel)
+                dispatch('drawing.mutate', { id: sid, apply: (d) => {
+                        if (d.type !== 'trendline' && d.type !== 'ray')
+                            return;
+                        d.style.extend = d.style.extend === 'right' || d.style.extend === 'both' ? (d.style.extend === 'both' ? 'left' : 'none') : 'right';
+                    } }, { group: 'fb' });
+            endGroup('fb');
+        });
+        id('fbLock')?.addEventListener('click', () => {
+            const sel = this.drawingStore.selectedIds;
+            if (!sel.length)
+                return;
+            const anyUnlocked = sel.some(sid => this.drawingStore.getDrawing(sid)?.locked === false);
+            dispatch('drawing.lockSelected', { locked: anyUnlocked });
+        });
+        id('fbHide')?.addEventListener('click', () => {
+            beginGroup('fb', 'Sembunyikan terpilih');
+            for (const sid of [...this.drawingStore.selectedIds])
+                dispatch('drawing.setVisible', { id: sid, visible: false }, { group: 'fb' });
+            endGroup('fb');
+        });
+        id('fbDel')?.addEventListener('click', () => {
+            if (this.drawingStore.selectedIds.length)
+                dispatch('drawing.removeMany', { ids: [...this.drawingStore.selectedIds] });
+        });
+        id('fbProps')?.addEventListener('click', () => {
+            const sid = this.drawingStore.selectedIds[0];
+            if (sid)
+                dispatch('ui.openPanel', { panel: 'object', id: sid }, { record: false });
+        });
+    }
+    updateFloatBar() {
+        if (!this.floatBarEl)
+            return;
+        const sel = this.drawingStore.selectedIds;
+        const d = sel.length ? this.drawingStore.getDrawing(sel[0]) : undefined;
+        if (!d || !d.visible || state.drawingsHiddenAll() || state.cursorMode() === 'hand') {
+            this.floatBarEl.classList.add('hidden');
+            return;
+        }
+        const dpr = window.devicePixelRatio || 1;
+        let sx = 0, sy = 0, n = 0;
+        for (const p of d.points) {
+            const x = timeToScreenX(p.time, this.vp, this.bars);
+            const y = this.vp.yToScreen(p.price);
+            if (x >= -50 && x <= this.vp.w + 50 && y >= -50 && y <= this.vp.chartH + 50) {
+                sx += x;
+                sy += y;
+                n++;
+            }
+        }
+        if (n === 0 && d.points.length) {
+            sx = timeToScreenX(d.points[0].time, this.vp, this.bars);
+            sy = this.vp.yToScreen(d.points[0].price);
+            n = 1;
+        }
+        if (!n) {
+            this.floatBarEl.classList.add('hidden');
+            return;
+        }
+        sx /= n;
+        sy /= n;
+        this.floatBarEl.style.left = `${Math.min(Math.max(sx / dpr, 80), this.chartMainEl.clientWidth - 80)}px`;
+        this.floatBarEl.style.top = `${Math.max(sy / dpr, 34)}px`;
+        this.floatBarEl.classList.remove('hidden');
+        if (this.fbColorDotEl)
+            this.fbColorDotEl.style.background = d.style.color;
+        const lockBtn = document.getElementById('fbLock');
+        if (lockBtn)
+            lockBtn.textContent = d.locked ? '🔓' : '🔒';
+        const hideBtn = document.getElementById('fbHide');
+        if (hideBtn)
+            hideBtn.textContent = d.visible ? '👁' : '🚫';
+        const extBtn = document.getElementById('fbExtend');
+        if (extBtn)
+            extBtn.style.opacity = (d.type === 'trendline' || d.type === 'ray') ? '1' : '0.3';
     }
     /** TV-1: legend kiri-atas ala TradingView — baris simbol+OHLC, baris overlay TPO, baris level. */
     updateLegend() {
@@ -1687,8 +1990,26 @@ export class ChartApp {
             const screenY = (e.clientY - rect.top) * dpr;
             if (screenY > this.vp.chartH)
                 return;
+            // Porting TV: mode 'hand' = drag menggeser chart (biarkan PanZoom yang menangani)
+            if (state.cursorMode() === 'hand')
+                return;
             const price = this.vp.screenToY(screenY);
             const time = screenXToTime(screenX, this.vp, this.bars);
+            // Porting TV: mode 'pointer' = klik hanya memilih objek, tidak membuat
+            if (state.cursorMode() === 'pointer' && !this.drawingStore.activeTool) {
+                const hit = this.drawingStore.hitTest(screenX, screenY, this.vp, this.bars);
+                if (hit) {
+                    e.stopPropagation();
+                    if (e.ctrlKey || e.metaKey)
+                        dispatch('drawing.select', { id: hit.drawing.id, additive: true }, { record: false });
+                    else
+                        dispatch('drawing.select', { id: hit.drawing.id }, { record: false });
+                }
+                else if (this.drawingStore.selectedIds.length > 0) {
+                    dispatch('drawing.select', { id: null }, { record: false });
+                }
+                return;
+            }
             if (this.drawingStore.activeTool) {
                 e.stopPropagation();
                 this.toolPressStart = { screenX, screenY, time, price };
@@ -1874,6 +2195,9 @@ export class ChartApp {
             const screenY = (touch.clientY - rect.top) * dpr;
             if (screenY > this.vp.chartH)
                 return;
+            // Porting TV: mode 'hand' pada touch = pan chart
+            if (state.cursorMode() === 'hand')
+                return;
             const price = this.vp.screenToY(screenY);
             const time = screenXToTime(screenX, this.vp, this.bars);
             if (this.drawingStore.activeTool) {
@@ -2032,7 +2356,10 @@ export class ChartApp {
             const drawing = createDrawing(tool, [{ time, price }], { ...this.drawingStore.defaultFor(tool) });
             this.drawingStore.cancelPending();
             dispatch('drawing.add', { drawing });
-            this.setTool(null);
+            if (!state.stayInMode())
+                this.setTool(null); // Porting TV: stay-in-mode mempertahankan tool
+            else
+                this.drawingStore.cancelPending();
             return;
         }
         if (this.drawingStore.pendingPoints.length === 0) {
@@ -2056,7 +2383,8 @@ export class ChartApp {
         const drawing = createDrawing(tool, [p1, p2], style);
         this.drawingStore.cancelPending();
         dispatch('drawing.add', { drawing });
-        this.setTool(null);
+        if (!state.stayInMode())
+            this.setTool(null); // Porting TV: stay-in-mode mempertahankan tool
     }
     /** Export chart as high-resolution PNG image */
     exportPNG() {
@@ -2275,16 +2603,22 @@ export class ChartApp {
             this.applyVolumeFrac();
             this.markDirty();
         });
-        // tool & seleksi drawing -> toolbar, panel objek, cursor, hint
+        // tool & seleksi drawing -> toolbar, panel objek, object tree, floating bar, cursor, hint
         effect(() => {
             state.activeTool();
             state.selectedDrawingId();
             state.drawingsVersion();
+            state.cursorMode();
+            state.stayInMode();
             this.updateToolbarUI();
             this.updateDrawingSelectionUI();
+            this.renderObjTree();
+            this.updateFloatBar();
             this.updateHint();
             if (this.chartMainEl) {
-                this.chartMainEl.style.cursor = state.activeTool() ? 'crosshair' : 'default';
+                const cm = state.cursorMode();
+                this.chartMainEl.style.cursor =
+                    state.activeTool() ? 'crosshair' : cm === 'hand' ? 'grab' : cm === 'pointer' ? 'pointer' : 'default';
             }
             this.markDirty();
         });

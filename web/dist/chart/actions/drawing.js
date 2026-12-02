@@ -348,4 +348,89 @@ export function registerDrawingActions(reg) {
             return { undo: revert, redo: apply };
         },
     });
+    /** Porting TV (object tree): tampil/sembunyi satu objek — terekam. */
+    reg.register({
+        id: 'drawing.setVisible',
+        label: 'Tampilkan/sembunyikan objek',
+        run: ({ id, visible }, ctx) => {
+            const store = ctx.api.drawingStore();
+            const d = store.getDrawing(id);
+            if (!d || d.visible === visible)
+                return;
+            const prev = d.visible;
+            const apply = () => { d.visible = visible; bump(ctx); };
+            const revert = () => { d.visible = prev; bump(ctx); };
+            apply();
+            return { undo: revert, redo: apply };
+        },
+    });
+    /** Porting TV (object tree): kunci/buka satu objek — terekam. */
+    reg.register({
+        id: 'drawing.setLocked',
+        label: 'Kunci objek',
+        run: ({ id, locked }, ctx) => {
+            const store = ctx.api.drawingStore();
+            const d = store.getDrawing(id);
+            if (!d || d.locked === locked)
+                return;
+            const prev = d.locked;
+            const apply = () => { d.locked = locked; bump(ctx); };
+            const revert = () => { d.locked = prev; bump(ctx); };
+            apply();
+            return { undo: revert, redo: apply };
+        },
+    });
+    /** Porting TV: tampil/sembunyi SEMUA objek sekaligus (satu entri undo). */
+    reg.register({
+        id: 'drawing.setAllVisible',
+        label: 'Tampilkan/sembunyikan semua objek',
+        run: ({ visible }, ctx) => {
+            const store = ctx.api.drawingStore();
+            const prev = store.drawings.map(d => d.visible);
+            if (store.drawings.every((d, i) => d.visible === visible || prev[i] === undefined)) {
+                if (store.drawings.length === 0 || store.drawings.every(d => d.visible === visible))
+                    return;
+            }
+            const apply = () => { store.drawings.forEach(d => { d.visible = visible; }); bump(ctx); };
+            const revert = () => { store.drawings.forEach((d, i) => { d.visible = prev[i]; }); bump(ctx); };
+            apply();
+            return { undo: revert, redo: apply };
+        },
+    });
+    /** Porting TV: kunci semua objek — terekam. */
+    reg.register({
+        id: 'drawing.lockAll',
+        label: 'Kunci semua objek',
+        run: ({ locked }, ctx) => {
+            const store = ctx.api.drawingStore();
+            if (store.drawings.length === 0 || store.drawings.every(d => d.locked === locked))
+                return;
+            const prev = store.drawings.map(d => d.locked);
+            const apply = () => { store.drawings.forEach(d => { d.locked = locked; }); bump(ctx); };
+            const revert = () => { store.drawings.forEach((d, i) => { d.locked = prev[i]; }); bump(ctx); };
+            apply();
+            return { undo: revert, redo: apply };
+        },
+    });
+    /** Porting TV: mode kursor (cross/pointer/hand) — UI only, tidak terekam. */
+    reg.register({
+        id: 'drawing.setCursorMode',
+        label: 'Mode kursor',
+        run: ({ mode }, ctx) => {
+            ctx.state.cursorMode.set(mode);
+            if (mode !== 'cross')
+                ctx.api.drawingStore().setActiveTool(null);
+            ctx.state.activeTool.set(ctx.api.drawingStore().activeTool);
+            ctx.api.syncUI();
+        },
+    });
+    /** Porting TV: stay in drawing mode — UI only. */
+    reg.register({
+        id: 'drawing.setStayInMode',
+        label: 'Tetap dalam mode drawing',
+        run: ({ on }, ctx) => {
+            ctx.state.stayInMode.set(on);
+            ctx.api.syncUI();
+        },
+    });
 }
