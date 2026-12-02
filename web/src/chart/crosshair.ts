@@ -141,34 +141,6 @@ export class CrosshairRenderer {
     xCtx.fillText(parts.sub, bx, bh * 0.72);
     xCtx.restore();
   }
-
-  /** Draw simbol + OHLCV info at top-left of the chart (gaya DeepChart: judul simbol + TF di depan).
-   *  Menampilkan bar yang di-hover crosshair, atau bar terakhir bila crosshair tidak aktif. */
-  drawInfo(el: HTMLElement, bars: BarBuffer, vp: Viewport, tickSize: number, tf: number, title?: string): void {
-    if (bars.len === 0) {
-      el.innerHTML = title ? `<span style="color:#fff;font-weight:700">${title}</span>` : '';
-      return;
-    }
-
-    let idx = this.visible ? Math.max(0, Math.round(vp.screenToX(this.mx))) : bars.len - 1;
-    if (idx < 0 || idx >= bars.len) {
-      idx = bars.len - 1;
-    }
-
-    const dec = decimalsOf(tickSize);
-    const o = bars.o[idx], h = bars.h[idx], l = bars.l[idx], c = bars.c[idx], v = bars.v[idx];
-    const diff = c - o;
-    const pct = o !== 0 ? (diff / o) * 100 : 0;
-    const bull = diff >= 0;
-    const cls = bull ? 'up' : 'dn';
-
-    // Data window gaya DeepChart: SIMBOL · tf  O: H: L: C: Chg: Vol: (label abu, nilai berwarna)
-    el.innerHTML = (title ? `<span class="tt">${title}</span> ` : '')
-      + `<span class="iv">O:</span> <span class="${cls}">${fmtPrice(o, dec)}</span> `
-      + `<span class="iv">H:</span> <span class="${cls}">${fmtPrice(h, dec)}</span> `
-      + `<span class="iv">L:</span> <span class="${cls}">${fmtPrice(l, dec)}</span> `
-      + `<span class="iv">C:</span> <span class="${cls}">${fmtPrice(c, dec)}</span> `
-      + `<span class="iv">Chg:</span> <span class="${cls}">${fmtChg(diff, dec)} (${fmtPct(pct)})</span> `
-      + `<span class="iv">Vol:</span> <span class="iv">${formatVol(v)}</span>`;
-  }
+  // Catatan TV-1: info OHLCV/Simbol kini digambar sebagai legend kiri-atas DOM
+  // (lihat updateLegend() di app.ts), bukan lagi via method ini.
 }

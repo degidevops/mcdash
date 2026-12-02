@@ -35,6 +35,8 @@ export const state = {
     showNPOC: signal(true),
     showNVA: signal(true),
     showLetters: signal(true),
+    /** TV-1: Ctrl+Alt+H — sembunyikan semua gambar sekaligus. */
+    drawingsHiddenAll: signal(false),
     settings: signal({ ...DEFAULT_SETTINGS }),
 };
 /** Sumber utama — TPO & harga live hanya berlaku di sini. */

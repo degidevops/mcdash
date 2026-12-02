@@ -128,4 +128,21 @@ export function registerDrawingActions(reg) {
             ctx.api.markDirty();
         },
     });
+    // TV-1: Ctrl+Alt+H — sembunyikan semua gambar (bisa di-undo)
+    reg.register({
+        id: 'drawing.toggleHiddenAll',
+        label: 'Sembunyikan/tampilkan semua gambar',
+        run: ({ on }, ctx) => {
+            const target = on ?? !ctx.state.drawingsHiddenAll();
+            const prev = ctx.state.drawingsHiddenAll();
+            if (target === prev)
+                return;
+            ctx.state.drawingsHiddenAll.set(target);
+            ctx.api.markDirty();
+            return {
+                undo: () => { ctx.state.drawingsHiddenAll.set(prev); ctx.api.markDirty(); },
+                redo: () => { ctx.state.drawingsHiddenAll.set(target); ctx.api.markDirty(); },
+            };
+        },
+    });
 }

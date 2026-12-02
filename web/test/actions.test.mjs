@@ -219,6 +219,19 @@ test('riwayat dibatasi (limit) dan aksi baru mengosongkan redo', () => {
   assert.ok(vp.xMin !== undefined);
 });
 
+test('TV-1 drawing.toggleHiddenAll: toggle + undo/redo + set eksplisit', () => {
+  setupFresh();
+  assert.equal(state.drawingsHiddenAll(), false);
+  dispatch('drawing.toggleHiddenAll', {});
+  assert.equal(state.drawingsHiddenAll(), true);
+  history.undo();
+  assert.equal(state.drawingsHiddenAll(), false);
+  history.redo();
+  assert.equal(state.drawingsHiddenAll(), true);
+  dispatch('drawing.toggleHiddenAll', { on: false });
+  assert.equal(state.drawingsHiddenAll(), false);
+});
+
 // --- helper: reset state global antar tes ---
 function setupFresh() {
   history.clear();
@@ -233,6 +246,7 @@ function setupFresh() {
   state.autoFollow.set(true);
   state.activeTool.set(null);
   state.selectedDrawingId.set(null);
+  state.drawingsHiddenAll.set(false);
   state.settings.set({ ...DEFAULT_SETTINGS });
   store.clearAll();
   return { api, vp, store, calls };

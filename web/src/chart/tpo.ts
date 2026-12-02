@@ -108,6 +108,15 @@ export class TpoRenderer {
     this.activeTag = ['S', 'D', 'M', 'W'].includes(tag ?? '') ? (tag as string) : null;
   }
 
+  /** TV-1 legend: level POC/VAH/VAL dari periode yang sedang berkembang (atau terakhir). */
+  levels(): { poc: number; vah: number; val: number } | null {
+    if (!this.activeTag) return null;
+    const periods = this.profiles[this.activeTag]?.periods;
+    if (!periods || periods.length === 0) return null;
+    const p = periods.find(x => x.developing) ?? periods[periods.length - 1];
+    return { poc: p.poc, vah: p.vah, val: p.val };
+  }
+
   toggleNPOC(): boolean {
     this.showNPOC = !this.showNPOC;
     return this.showNPOC;

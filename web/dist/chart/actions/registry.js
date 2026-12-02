@@ -18,6 +18,10 @@ export class History {
         this.onChange = onChange;
         this.limit = limit;
     }
+    /** Pasang/bongkar pendengar perubahan riwayat (mis. untuk tombol undo/redo). */
+    setOnChange(fn) {
+        this.onChange = fn;
+    }
     push(entry) {
         this.undoStack.push(entry);
         if (this.undoStack.length > this.limit)

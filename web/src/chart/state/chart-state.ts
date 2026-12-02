@@ -56,6 +56,8 @@ export const state = {
   showNPOC: signal<boolean>(true),
   showNVA: signal<boolean>(true),
   showLetters: signal<boolean>(true),
+  /** TV-1: Ctrl+Alt+H — sembunyikan semua gambar sekaligus. */
+  drawingsHiddenAll: signal<boolean>(false),
   settings: signal<ChartSettingsData>({ ...DEFAULT_SETTINGS }),
 };
 

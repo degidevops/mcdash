@@ -80,6 +80,10 @@ export class History {
   constructor(limit = 100, private onChange?: () => void) {
     this.limit = limit;
   }
+  /** Pasang/bongkar pendengar perubahan riwayat (mis. untuk tombol undo/redo). */
+  setOnChange(fn: (() => void) | undefined): void {
+    this.onChange = fn;
+  }
   push(entry: HistoryEntry): void {
     this.undoStack.push(entry);
     if (this.undoStack.length > this.limit) this.undoStack.shift();

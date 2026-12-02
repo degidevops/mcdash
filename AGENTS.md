@@ -13,7 +13,7 @@ cargo build --release --bin mcdash
 cd web && npm test            # 16 tes unit frontend (kernel signal + registry aksi/undo-redo)
 ```
 
-## Status: M3 — Professional Trading Chart (SELESAI) → M4 aktif (TV-0 SELESAI)
+## Status: M3 — Professional Trading Chart (SELESAI) → M4 aktif (TV-0 & TV-1 SELESAI)
 - Halaman `/chart` — full professional trading chart bergaya ATAS/DeepChart
 - Phase 1: Candlestick + Volume + Zoom/Pan + Realtime (✅ Selesai)
 - Phase 2: Crosshair + Multi-TF + Info Box + Y-Drag + Auto-Follow (✅ Selesai)
@@ -27,5 +27,11 @@ cd web && npm test            # 16 tes unit frontend (kernel signal + registry a
     registry aksi (`actions/`) — semua mutasi state lewat `dispatch()`, undo/redo `Ctrl+Z/Y`
     (drawing + viewport, gesture terkelompok), tes unit `web/test/` (16 pass). `app.ts` & `panzoom.ts`
     dimigrasi: PanZoom kini hanya mengirim `ViewIntent`, tidak memutasi `Viewport` langsung.
-  - Berikutnya: **TV-1** reskin shell ala TradingView.
+  - **TV-1 ✅ SELESAI (2026-12-02)**: reskin shell ala TradingView — token warna dark TV di `chart.html` (:root),
+    top bar baru (logo, sumber, grup TF 1m-5m-15m-1h-4h-D, ƒx Indikator, undo/redo/fullscreen/ikon),
+    **legend kiri-atas** (simbol·TF·sumber, OHLC/Chg/Vol saat crosshair, baris TPO + POC/VAH/VAL) menggantikan
+    info box, drawing toolbar bergrup flyout (garis: trendline/hline/vline), hotkey baru (Alt+T/H/V/F,
+    Alt+Shift+R, Ctrl+Alt+H, Ctrl+↑/↓/←/→, Alt+S, Alt+R) + dialog pemetaan lama→baru saat pertama kali;
+    17 tes pass.
+  - Berikutnya: **TV-2** (lihat tabel fase di `.agents/docs/ui-proposal.md` §7).
 - Bahasa respons: **Bahasa Indonesia**

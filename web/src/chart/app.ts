@@ -36,11 +36,20 @@ export class ChartApp {
   private ovCtx!: CanvasRenderingContext2D;
   private yCtx!: CanvasRenderingContext2D;
   private xCtx!: CanvasRenderingContext2D;
-  private infoEl!: HTMLElement;
+  // TV-1: legend kiri-atas (menggantikan info box lama)
+  private lgSymEl: HTMLElement | null = null;
+  private lgOhlcEl: HTMLElement | null = null;
+  private lgTpoRowEl: HTMLElement | null = null;
+  private lgTpoNameEl: HTMLElement | null = null;
+  private lgLevelsEl: HTMLElement | null = null;
   private statusEl!: HTMLElement;
   private dotEl!: HTMLElement;
   private btnFollowEl!: HTMLElement;
-  private tfSelEl: HTMLSelectElement | null = null;
+  private tfGroupEl: HTMLElement | null = null;
+  private btnUndoEl: HTMLButtonElement | null = null;
+  private btnRedoEl: HTMLButtonElement | null = null;
+  private btnFullEl: HTMLButtonElement | null = null;
+  private hkMapEl: HTMLElement | null = null;
   // Panel Indikator (gaya DeepChart: daftar indikator + panel PARAMETER per indikator via gear)
   private btnIndEl: HTMLButtonElement | null = null;
   private indPanelEl: HTMLElement | null = null;
@@ -191,11 +200,20 @@ export class ChartApp {
     this.ovCtx = this.ovCanvas.getContext('2d')!;
     this.yCtx = this.yCanvas.getContext('2d')!;
     this.xCtx = this.xCanvas.getContext('2d')!;
-    this.infoEl = document.getElementById('info')!;
+    // TV-1: legend kiri-atas
+    this.lgSymEl = document.getElementById('lgSym');
+    this.lgOhlcEl = document.getElementById('lgOhlc');
+    this.lgTpoRowEl = document.getElementById('lgTpoRow');
+    this.lgTpoNameEl = document.getElementById('lgTpoName');
+    this.lgLevelsEl = document.getElementById('lgLevels');
+    this.tfGroupEl = document.getElementById('tfGroup');
+    this.btnUndoEl = document.getElementById('btnUndo') as HTMLButtonElement | null;
+    this.btnRedoEl = document.getElementById('btnRedo') as HTMLButtonElement | null;
+    this.btnFullEl = document.getElementById('btnFull') as HTMLButtonElement | null;
+    this.hkMapEl = document.getElementById('hkMap');
     this.statusEl = document.getElementById('status')!;
     this.dotEl = document.getElementById('dot')!;
     this.btnFollowEl = document.getElementById('btnFollow')!;
-    this.tfSelEl = document.getElementById('tfSel') as HTMLSelectElement | null;
     this.btnIndEl = document.getElementById('btnInd') as HTMLButtonElement | null;
     this.indPanelEl = document.getElementById('indPanel');
     this.indTpoEl = document.getElementById('indTpo') as HTMLInputElement | null;
@@ -254,6 +272,8 @@ export class ChartApp {
     this.btnExportEl = document.getElementById('btnExport')!;
     this.btnShortcutsEl = document.getElementById('btnShortcuts')!;
     this.shortcutsModalEl = document.getElementById('shortcutsModal')!;
+    history.setOnChange(() => this.updateUndoRedoBtns());
+    this.updateUndoRedoBtns();
     this.btnCloseShortcutsEl = document.getElementById('btnCloseShortcuts')!;
     this.srcSelEl = document.getElementById('srcSel') as HTMLSelectElement | null;
     this.chartMainEl = document.getElementById('chartMain')!;
@@ -405,8 +425,8 @@ export class ChartApp {
         onIntent: (intent) => this.onViewIntent(intent),
         onGestureBegin: () => beginGroup('gesture', 'Gesture chart'),
         onGestureEnd: () => endGroup('gesture'),
-        onCrosshair: (x, y) => { this.crosshair.update(x, y); this.markDirty(); },
-        onCrosshairLeave: () => { this.crosshair.hide(); this.markDirty(); },
+        onCrosshair: (x, y) => { this.crosshair.update(x, y); this.updateLegend(); this.markDirty(); },
+        onCrosshairLeave: () => { this.crosshair.hide(); this.updateLegend(); this.markDirty(); },
         isInteracting: () => this.isInteractingWithDrawing(),
         onResetView: () => this.resetToLive(),
       },
@@ -438,6 +458,13 @@ export class ChartApp {
     if (this.btnShortcutsEl && this.shortcutsModalEl) {
       this.btnShortcutsEl.addEventListener('click', () => {
         this.shortcutsModalEl.classList.add('open');
+        // TV-1: tampilkan pemetaan hotkey lama→baru pada pembukaan pertama setelah update
+        try {
+          if (this.hkMapEl && !localStorage.getItem('mcdash.tv1.hkmap.v1')) {
+            this.hkMapEl.classList.add('show');
+            localStorage.setItem('mcdash.tv1.hkmap.v1', '1');
+          }
+        } catch { /* ignore */ }
       });
       if (this.btnCloseShortcutsEl) {
         this.btnCloseShortcutsEl.addEventListener('click', () => {
@@ -451,15 +478,10 @@ export class ChartApp {
       });
     }
 
-    // TF pill dropdown (gaya DeepChart) + bottom toolbar
-    if (this.tfSelEl) {
-      this.tfSelEl.value = String(this.tf);
-      this.tfSelEl.addEventListener('change', () => {
-        const v = parseInt(this.tfSelEl!.value, 10);
-        if ([1, 5, 15, 60, 240, 1440].includes(v)) this.switchTf(v);
-      });
-      // (switchTf kini hanya wrapper dispatch('chart.setTf'))
-    }
+    // TV-1: grup tombol timeframe ala TV + aksi top bar (undo/redo/fullscreen) + legend + bottom toolbar
+    this.bindTfGroup();
+    this.bindTopActions();
+    this.bindLegend();
     this.bindBottomToolbar();
 
     // Keyboard shortcuts
@@ -578,7 +600,7 @@ export class ChartApp {
   }
 
   /** Ganti simbol tampilan; migrasi drawing lama (era simbol statis XAUUSDT) sekali saja.
-   *  Simbol tampil di data window kiri-atas (via drawInfo) & pill sumber di header. */
+   *  Simbol tampil di legend kiri-atas (TV-1, lihat updateLegend). */
   private setSymbol(sym: string): void {
     if (!sym) return;
     try {
@@ -1035,6 +1057,29 @@ export class ChartApp {
           return;
         }
         if (k === 'y') { e.preventDefault(); history.redo(); return; }
+        // TV-1: Ctrl+Alt+H = sembunyi/tampilkan semua gambar; Ctrl+Arrow = zoom / geser cepat
+        if (e.ctrlKey && e.altKey && k === 'h') { e.preventDefault(); dispatch('drawing.toggleHiddenAll', {}); return; }
+        if (e.ctrlKey && !e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown' || e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+          e.preventDefault();
+          if (e.key === 'ArrowUp') dispatch('view.zoom', { factor: 1 / 1.15, anchorPx: this.vp.w / 2, followOff: true });
+          else if (e.key === 'ArrowDown') dispatch('view.zoom', { factor: 1.15, anchorPx: this.vp.w / 2, followOff: true });
+          else dispatch('view.pan', { dxPx: e.key === 'ArrowLeft' ? 500 : -500, dyPx: 0, followOff: true });
+          return;
+        }
+      }
+      // TV-1: hotkey ala TradingView — Alt+T/H/V/F, Alt+Shift+R, Alt+S (snapshot), Alt+R (reset chart)
+      if (e.altKey && !e.ctrlKey && !e.metaKey) {
+        const k = e.key.toLowerCase();
+        if (e.shiftKey) {
+          if (k === 'r') { e.preventDefault(); this.setTool('rectangle'); }
+          return;
+        }
+        if (k === 't') { e.preventDefault(); this.setTool('trendline'); return; }
+        if (k === 'h') { e.preventDefault(); this.setTool('hline'); return; }
+        if (k === 'v') { e.preventDefault(); this.setTool('vline'); return; }
+        if (k === 'f') { e.preventDefault(); this.setTool('fibonacci'); return; }
+        if (k === 's') { e.preventDefault(); void this.exportPNG(); return; }
+        if (k === 'r') { e.preventDefault(); dispatch('view.resetToLive', {}); return; }
       }
       switch (e.key) {
         case '1': this.switchTf(1); break;
@@ -1086,26 +1131,7 @@ export class ChartApp {
         case 'S':
           this.toggleChartPanel();
           break;
-        case 't':
-        case 'T':
-          this.setTool('trendline');
-          break;
-        case 'h':
-        case 'H':
-          this.setTool('hline');
-          break;
-        case 'l':
-        case 'L':
-          this.setTool('vline');
-          break;
-        case 'f':
-        case 'F':
-          this.setTool('fibonacci');
-          break;
-        case 'r':
-        case 'R':
-          this.setTool('rectangle');
-          break;
+        // TV-1: plain T/H/L/F/R dilepas dari tool (sekarang Alt+T/H/V/F & Alt+Shift+R — lihat blok Alt di atas)
         case 'v':
         case 'V':
           this.setTool(null);
@@ -1144,6 +1170,26 @@ export class ChartApp {
           this.setTool(tool as DrawingType);
         }
         // (setTool = wrapper dispatch('drawing.setTool'))
+      });
+      // TV-1: flyout grup drawing toolbar — caret membuka/menutup, klik di luar menutup
+      toolbar.querySelectorAll('.dt-caret').forEach(caret => {
+        caret.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const grp = (caret as HTMLElement).closest('.dt-grp');
+          const wasOpen = grp?.classList.contains('open') ?? false;
+          toolbar.querySelectorAll('.dt-grp.open').forEach(g => g.classList.remove('open'));
+          if (grp && !wasOpen) grp.classList.add('open');
+        });
+      });
+      toolbar.querySelectorAll('.dt-fly .dt-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          toolbar.querySelectorAll('.dt-grp.open').forEach(g => g.classList.remove('open'));
+        });
+      });
+      document.addEventListener('mousedown', (e) => {
+        if (!(e.target as HTMLElement).closest('.dt-grp')) {
+          toolbar.querySelectorAll('.dt-grp.open').forEach(g => g.classList.remove('open'));
+        }
       });
     }
 
@@ -1187,6 +1233,115 @@ export class ChartApp {
         btn.classList.add('on');
       } else {
         btn.classList.remove('on');
+      }
+    });
+  }
+
+  /** TV-1: legend kiri-atas ala TradingView — baris simbol+OHLC, baris overlay TPO, baris level. */
+  private updateLegend(): void {
+    if (!this.lgSymEl) return;
+    const sym = `${state.symbol()} · ${this.tfLabel(state.tf())} · ${state.source()}`;
+    if (this.lgSymEl.textContent !== sym) this.lgSymEl.textContent = sym;
+    // OHLC: saat crosshair aktif pakai bar di kursor, jika tidak pakai bar terakhir
+    const bars = this.bars;
+    if (this.lgOhlcEl) {
+      if (bars.len === 0) {
+        this.lgOhlcEl.innerHTML = '';
+      } else {
+        let idx = this.crosshair.visible ? Math.max(0, Math.round(this.vp.screenToX(this.crosshair.mx))) : bars.len - 1;
+        if (idx >= bars.len) idx = bars.len - 1;
+        const dec = decimalsOf(this.tickSize);
+        const o = bars.o[idx], h = bars.h[idx], l = bars.l[idx], c = bars.c[idx], v = bars.v[idx];
+        const diff = c - o;
+        const pct = o !== 0 ? (diff / o) * 100 : 0;
+        const cls = diff >= 0 ? 'up' : 'dn';
+        this.lgOhlcEl.innerHTML =
+          `<span class="iv">O:</span> <span class="${cls}">${fmtPrice(o, dec)}</span> ` +
+          `<span class="iv">H:</span> <span class="${cls}">${fmtPrice(h, dec)}</span> ` +
+          `<span class="iv">L:</span> <span class="${cls}">${fmtPrice(l, dec)}</span> ` +
+          `<span class="iv">C:</span> <span class="${cls}">${fmtPrice(c, dec)}</span> ` +
+          `<span class="iv">Chg:</span> <span class="${cls}">${fmtChg(diff, dec)} (${fmtPct(pct)})</span> ` +
+          `<span class="iv">Vol:</span> <span class="iv">${formatVol(v)}</span>`;
+      }
+    }
+    // Baris overlay TPO — hanya untuk sumber utama
+    const main = state.source() === 'main';
+    if (this.lgTpoRowEl) this.lgTpoRowEl.style.display = main ? '' : 'none';
+    if (main && this.lgTpoNameEl) {
+      const tag = this.tpo.activeTag;
+      const name = tag === 'S' ? 'Sesi' : tag === 'D' ? 'Harian' : tag === 'M' ? 'Bulanan' : tag === 'W' ? 'Mingguan' : 'OFF';
+      this.lgTpoNameEl.textContent = `▤ TPO — ${name}`;
+    }
+    // Baris level POC/VAH/VAL dari periode yang sedang berkembang
+    if (this.lgLevelsEl) {
+      const lv = main ? this.tpo.levels() : null;
+      if (!lv) {
+        this.lgLevelsEl.innerHTML = '';
+      } else {
+        const dec = decimalsOf(this.tickSize);
+        this.lgLevelsEl.innerHTML =
+          `<span class="iv">POC</span> <b style="color:#FF5252">${fmtPrice(lv.poc, dec)}</b> · ` +
+          `<span class="iv">VAH</span> <b style="color:#FFD700">${fmtPrice(lv.vah, dec)}</b> · ` +
+          `<span class="iv">VAL</span> <b style="color:#FFD700">${fmtPrice(lv.val, dec)}</b>`;
+      }
+    }
+  }
+
+  /** TV-1: tandai tombol timeframe yang aktif pada grup tombol ala TV. */
+  private updateTfGroupUI(): void {
+    if (!this.tfGroupEl) return;
+    const tf = state.tf();
+    this.tfGroupEl.querySelectorAll('button[data-tf]').forEach(b => {
+      b.classList.toggle('on', parseInt((b as HTMLElement).dataset['tf']!, 10) === tf);
+    });
+  }
+
+  private bindTfGroup(): void {
+    if (!this.tfGroupEl) return;
+    this.tfGroupEl.addEventListener('click', (e) => {
+      const b = (e.target as HTMLElement).closest('button[data-tf]') as HTMLElement | null;
+      if (!b) return;
+      const v = parseInt(b.dataset['tf']!, 10);
+      if ([1, 5, 15, 60, 240, 1440].includes(v)) this.switchTf(v);
+    });
+    this.updateTfGroupUI();
+  }
+
+  /** TV-1: tombol undo/redo + fullscreen pada top bar kanan. */
+  private bindTopActions(): void {
+    if (this.btnUndoEl) this.btnUndoEl.addEventListener('click', () => history.undo());
+    if (this.btnRedoEl) this.btnRedoEl.addEventListener('click', () => history.redo());
+    if (this.btnFullEl) {
+      this.btnFullEl.addEventListener('click', () => {
+        if (document.fullscreenElement) void document.exitFullscreen();
+        else void document.documentElement.requestFullscreen();
+      });
+      document.addEventListener('fullscreenchange', () => {
+        this.btnFullEl?.classList.toggle('on', !!document.fullscreenElement);
+      });
+    }
+  }
+
+  private updateUndoRedoBtns(): void {
+    if (this.btnUndoEl) this.btnUndoEl.disabled = !history.canUndo();
+    if (this.btnRedoEl) this.btnRedoEl.disabled = !history.canRedo();
+  }
+
+  /** TV-1: ikon hover pada baris legend TPO (👁 tampil/sembunyi, ⚙ pengaturan, ✕ matikan). */
+  private bindLegend(): void {
+    if (!this.lgTpoRowEl) return;
+    this.lgTpoRowEl.addEventListener('click', (e) => {
+      const b = (e.target as HTMLElement).closest('button[data-lg]') as HTMLElement | null;
+      if (!b) return;
+      const act = b.dataset['lg'];
+      if (act === 'tpo-set') {
+        this.syncIndicatorPanel();
+        this.togglePanel(this.indPanelEl, this.btnIndEl, true);
+      } else if (act === 'tpo-off') {
+        dispatch('chart.setTpoProfile', { tag: null }, { record: false });
+      } else if (act === 'tpo-vis') {
+        const cur = this.tpo.activeTag;
+        dispatch('chart.setTpoProfile', { tag: cur ? null : this.tpoLastProfile }, { record: false });
       }
     });
   }
@@ -1667,13 +1822,14 @@ export class ChartApp {
       markDirty: () => this.markDirty(),
       afterViewportChange: () => this.onViewportChanged(),
       syncUI: () => {
-        if (this.tfSelEl) this.tfSelEl.value = String(state.tf());
+        this.updateTfGroupUI();
         if (this.srcSelEl) this.srcSelEl.value = state.source();
         this.updateCntUI();
         this.syncSettingsUI();
         this.syncBottomToolbar();
         this.updateToolbarUI();
         this.updateDrawingSelectionUI();
+        this.updateLegend();
         this.updateHint();
         this.markDirty();
       },
@@ -1722,6 +1878,12 @@ export class ChartApp {
     // auto-follow -> tombol Live
     effect(() => {
       this.updateAutoFollowBtn(state.autoFollow());
+    });
+    // TV-1: Ctrl+Alt+H (sembunyikan semua gambar) -> render ulang
+    effect(() => {
+      state.drawingsHiddenAll();
+      this.updateToolbarUI();
+      this.markDirty();
     });
   }
 
@@ -1852,8 +2014,10 @@ export class ChartApp {
       this.tpo.draw(this.ovCtx, vp, bars);
     }
 
-    // 5. Draw user drawings
-    this.drawingRenderer.draw(this.ovCtx, vp, bars, this.drawingStore);
+    // 5. Draw user drawings (TV-1: Ctrl+Alt+H bisa menyembunyikan semuanya)
+    if (!state.drawingsHiddenAll()) {
+      this.drawingRenderer.draw(this.ovCtx, vp, bars, this.drawingStore);
+    }
 
     // 6. Draw axes (clears axis canvases)
     const lastBarTs = bars.len > 0 ? bars.t[bars.len - 1] : 0;
@@ -1862,7 +2026,7 @@ export class ChartApp {
 
     // 7. Draw crosshair on overlay and price/time badges on axes (on top of axis labels)
     crosshair.draw(this.ovCtx, this.yCtx, this.xCtx, vp, bars, this.tf, this.tickSize);
-    crosshair.drawInfo(this.infoEl, bars, vp, this.tickSize, this.tf, `${this.symbol} · ${this.tfLabel(this.tf)}`);
+    this.updateLegend();
     this.updateHint();
 
     // 8. Current price horizontal line on overlay

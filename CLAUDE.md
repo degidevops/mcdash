@@ -172,7 +172,13 @@ Draf DeepCharts lama hanya di riwayat git (commit `5a90e52`).
 - Undo/redo: `Ctrl+Z`, `Ctrl+Shift+Z`/`Ctrl+Y` — berlaku untuk drawing (add/hapus/drag) dan viewport (pan/zoom/reset-to-live).
 - Tes: `cd web && npm test` → 16 tes pass (`web/test/kernel.test.mjs`, `web/test/actions.test.mjs`, memakai `ActionApi` palsu dengan `Viewport`/`DrawingStore` asli).
 - Catatan operasional: nama file baru di `web/src/chart/**` WAJIB lowercase (server hanya menyajikan `[a-z0-9_/-]+\.js`); `npm run build` kini membersihkan `dist/` sebelum compile.
-- Berikutnya: **TV-1** — reskin shell ala TradingView (lihat tabel fase di ui-proposal.md §7).
+
+### ✅ SELESAI (fase TV-1, 2026-12-02) — Reskin shell ala TradingView
+- `chart.html`: token warna TV Dark di `:root` (--bg #131722, --panel #1e222d, --hover #2a2e39, --bd #2a2e39, --grid #363a45, --tx #d1d4dc, --mu #787b86, --accent #2962ff, --bull #26a69a, --bear #ef5350); top bar baru (kiri: logo+status, `#srcSel.tb-sel`, `#tfGroup` tombol data-tf; tengah: `#btnInd` "ƒx Indikator", `#cntBtn`; kanan: `#btnUndo`/`#btnRedo`/`#btnFull` + ikon settings/export/shortcut + link Dashboard); `.info` diganti `.legend#legend` (lgSym, lgOhlc, baris TPO `#lgTpoRow` + `#lgTpoName` + tombol data-lg tpo-vis/tpo-set/tpo-off, lgLevels POC/VAH/VAL); `.draw-toolbar` kini bergrup flyout (lines: trendline/hline/vline via `.dt-caret`/`.dt-fly`); modal shortcut diupdate + `#hkMap` pemetaan lama→baru (muncul sekali, flag localStorage `mcdash.tv1.hkmap.v1`).
+- `app.ts`: `updateLegend()` (dipanggil tiap frame di `render()` + saat crosshair bergerak) — simbol·TF·sumber, OHLC/Chg/Vol dari bar di crosshair (atau bar terakhir), level dari `tpo.levels()` (method baru, periode developing); `bindTfGroup()/updateTfGroupUI()`; `bindTopActions()` (undo/redo via `history`, fullscreen); `updateUndoRedoBtns()` via `history.setOnChange`; `bindLegend()` (👁 toggle TPO via `chart.setTpoProfile` record:false, ⚙ buka panel indikator, ✕ matikan); flyout drawing toolbar di `bindDrawingUI`; keyboard: Ctrl+Alt+H = `drawing.toggleHiddenAll` (state baru + aksi + tes; drawingRenderer diskip saat hidden), Ctrl+↑/↓ zoom, Ctrl+←/→ pan cepat, Alt+T/H/V/F, Alt+Shift+R, Alt+S snapshot, Alt+R reset; hotkey tool single-letter lama (T/H/L/F/R) dilepas.
+- `panzoom.ts` & aksi lama tidak berubah besar; `crosshair.drawInfo()` tidak terpakai lagi (legend DOM mengambil alih).
+- Tes: `cd web && npm test` → **17 pass**; `npx tsc -p . --noEmit` clean; import graph dist 70 file, missing 0.
+- Berikutnya: **TV-2** — lihat tabel fase di ui-proposal.md §7.
 
 ## Data Kunci
 
