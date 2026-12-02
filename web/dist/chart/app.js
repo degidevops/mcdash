@@ -108,7 +108,19 @@ export class ChartApp {
     btnExportEl;
     btnShortcutsEl;
     shortcutsModalEl;
+    settingsModalEl = null;
+    setBodyEl = null;
+    setSrcSelEl = null;
+    scAutoFitEl = null;
+    scLogEl = null;
+    scInvertEl = null;
+    scLockEl = null;
+    symInfoEl = null;
+    searchModalEl = null;
+    searchInputEl = null;
+    searchListEl = null;
     srcSelEl = null;
+    symBtnEl = null;
     btnCloseShortcutsEl;
     // TV-2: dialog go-to-date
     gotoModalEl;
@@ -267,6 +279,8 @@ export class ChartApp {
         this.gotoModalEl = document.getElementById('gotoModal');
         this.gotoInputEl = document.getElementById('gotoInput');
         this.srcSelEl = document.getElementById('srcSel');
+        this.symBtnEl = document.getElementById('symBtn');
+        this.symBtnEl?.addEventListener('click', () => this.openSearchModal());
         this.chartMainEl = document.getElementById('chartMain');
         this.btnClearDrawingsEl = document.getElementById('btnClearDrawings');
         this.btnDeleteSelectedEl = document.getElementById('btnDeleteSelected');
@@ -335,7 +349,7 @@ export class ChartApp {
         if (this.cntBtnEl) {
             this.cntBtnEl.addEventListener('click', (e) => {
                 e.stopPropagation();
-                this.togglePanel(this.cntPanelEl, this.cntBtnEl);
+                this.toggleSettingsTab('data');
             });
         }
         this.bindSegmented(this.segCntEl, () => String(this.barCount), (v) => {
@@ -477,6 +491,29 @@ export class ChartApp {
                 }
             });
         }
+        // Porting TV: dialog pengaturan ber-tab (panel lama dipindahkan ke dalam tab) + quick search Ctrl+K
+        this.settingsModalEl = document.getElementById('settingsModal');
+        this.setBodyEl = document.getElementById('setBody');
+        this.setSrcSelEl = document.getElementById('setSrcSel');
+        this.scAutoFitEl = document.getElementById('scAutoFit');
+        this.scLogEl = document.getElementById('scLog');
+        this.scInvertEl = document.getElementById('scInvert');
+        this.scLockEl = document.getElementById('scLock');
+        this.symInfoEl = document.getElementById('symInfo');
+        this.searchModalEl = document.getElementById('searchModal');
+        this.searchInputEl = document.getElementById('searchInput');
+        this.searchListEl = document.getElementById('searchList');
+        if (this.setBodyEl) {
+            for (const p of [document.getElementById('tabSymbol'), document.getElementById('tabScales'),
+                this.cntPanelEl, this.chartPanelEl, this.indPanelEl, this.objPanelEl]) {
+                if (p) {
+                    p.classList.add('cfg-tab');
+                    this.setBodyEl.appendChild(p);
+                }
+            }
+        }
+        this.bindSettingsDialog();
+        this.bindSearchModal();
         // TV-1: grup tombol timeframe ala TV + aksi top bar (undo/redo/fullscreen) + legend + bottom toolbar
         this.bindTfGroup();
         this.bindTopActions();
@@ -575,11 +612,19 @@ export class ChartApp {
             const info = await this.client.fetchInfo();
             this.srcInfo = info;
             sel.innerHTML = '';
+            if (this.setSrcSelEl)
+                this.setSrcSelEl.innerHTML = '';
             for (const opt of info.options) {
                 const o = document.createElement('option');
                 o.value = opt.id;
                 o.textContent = opt.label;
                 sel.appendChild(o);
+                if (this.setSrcSelEl) {
+                    const o2 = document.createElement('option');
+                    o2.value = opt.id;
+                    o2.textContent = opt.label;
+                    this.setSrcSelEl.appendChild(o2);
+                }
             }
             let saved = null;
             try {
@@ -645,12 +690,162 @@ export class ChartApp {
         panel.classList.toggle('open', willOpen);
     }
     toggleIndicatorPanel(open) {
-        if (open ?? true)
-            this.syncIndicatorPanel();
-        this.togglePanel(this.indPanelEl, this.btnIndEl, open);
+        this.toggleSettingsTab('indicators', open);
     }
     toggleChartPanel(open) {
-        this.togglePanel(this.chartPanelEl, this.btnChartSetEl, open);
+        this.toggleSettingsTab('appearance', open);
+    }
+    /** Porting TV: dialog pengaturan ber-tab — satu modal untuk semua panel (Simbol/Tampilan/Skala/Data/Indikator/Objek). */
+    toggleSettingsTab(tab, open) {
+        if (!this.settingsModalEl)
+            return;
+        const willOpen = open ?? !(this.settingsModalEl.classList.contains('open') && this.currentSetTab === tab);
+        if (willOpen)
+            this.showSettingsTab(tab);
+        else
+            this.settingsModalEl.classList.remove('open');
+    }
+    currentSetTab = 'appearance';
+    showSettingsTab(tab) {
+        if (!this.settingsModalEl)
+            return;
+        this.currentSetTab = tab;
+        this.settingsModalEl.classList.add('open');
+        const map = {
+            symbol: document.getElementById('tabSymbol'),
+            scales: document.getElementById('tabScales'),
+            data: this.cntPanelEl,
+            appearance: this.chartPanelEl,
+            indicators: this.indPanelEl,
+            object: this.objPanelEl,
+        };
+        for (const [k, el] of Object.entries(map))
+            el?.classList.toggle('hidden', k !== tab);
+        this.settingsModalEl.querySelectorAll('.set-tabs button[data-tab]').forEach((b) => {
+            b.classList.toggle('on', b.dataset['tab'] === tab);
+        });
+        if (tab === 'appearance' || tab === 'data') {
+            this.syncSettingsUI();
+            this.updateCntUI();
+        }
+        if (tab === 'indicators')
+            this.syncIndicatorPanel();
+        if (tab === 'object')
+            this.syncObjectPanel();
+        if (tab === 'scales')
+            this.syncScalesTab();
+        if (tab === 'symbol')
+            this.syncSymbolTab();
+    }
+    syncScalesTab() {
+        if (this.scAutoFitEl)
+            this.scAutoFitEl.checked = this.vp.autoFitY;
+        if (this.scLogEl)
+            this.scLogEl.checked = state.priceLog();
+        if (this.scInvertEl)
+            this.scInvertEl.checked = state.priceInvert();
+        if (this.scLockEl)
+            this.scLockEl.checked = state.priceLocked();
+    }
+    syncSymbolTab() {
+        if (this.symInfoEl) {
+            this.symInfoEl.textContent = `${state.symbol()} · ${this.srcLabel(state.source())} · tick ${this.tickSize} · bar ${this.bars.len}`;
+        }
+        if (this.setSrcSelEl)
+            this.setSrcSelEl.value = state.source();
+    }
+    bindSettingsDialog() {
+        const modal = this.settingsModalEl;
+        if (!modal)
+            return;
+        modal.querySelectorAll('.set-tabs button[data-tab]').forEach((b) => {
+            b.addEventListener('click', () => this.showSettingsTab(b.dataset['tab'] || 'appearance'));
+        });
+        document.getElementById('settingsClose')?.addEventListener('click', () => modal.classList.remove('open'));
+        modal.addEventListener('click', (e) => { if (e.target === modal)
+            modal.classList.remove('open'); });
+        if (this.setSrcSelEl) {
+            this.setSrcSelEl.addEventListener('change', () => {
+                const v = this.setSrcSelEl.value;
+                if (this.srcSelEl)
+                    this.srcSelEl.value = v;
+                this.switchSource(v);
+            });
+        }
+        this.scAutoFitEl?.addEventListener('change', () => dispatch('view.setAutoFitY', { on: this.scAutoFitEl.checked }, { record: false }));
+        this.scLogEl?.addEventListener('change', () => dispatch('view.setPriceMode', { log: this.scLogEl.checked }, { record: false }));
+        this.scInvertEl?.addEventListener('change', () => dispatch('view.setPriceMode', { invert: this.scInvertEl.checked }, { record: false }));
+        this.scLockEl?.addEventListener('change', () => dispatch('view.setPriceMode', { locked: this.scLockEl.checked }, { record: false }));
+    }
+    /** Porting TV: quick search simbol/sumber — Ctrl+K (atau klik dua kali dropdown sumber). */
+    openSearchModal() {
+        const modal = this.searchModalEl;
+        if (!modal || !this.searchInputEl || !this.searchListEl)
+            return;
+        modal.classList.add('open');
+        this.searchInputEl.value = '';
+        this.renderSearchList('');
+        setTimeout(() => this.searchInputEl.focus(), 0);
+    }
+    renderSearchList(q) {
+        const list = this.searchListEl;
+        if (!list)
+            return;
+        list.innerHTML = '';
+        const opts = this.srcInfo?.options ?? [];
+        const ql = q.trim().toLowerCase();
+        const hits = opts.filter((o) => !ql || o.label.toLowerCase().includes(ql) || (o.symbol ?? '').toLowerCase().includes(ql));
+        for (const o of hits.slice(0, 30)) {
+            const row = document.createElement('div');
+            row.className = 'sr-row';
+            const b = document.createElement('b');
+            b.textContent = o.label;
+            const sp = document.createElement('span');
+            sp.textContent = o.symbol ?? '';
+            row.appendChild(b);
+            row.appendChild(sp);
+            row.addEventListener('click', () => {
+                this.searchModalEl?.classList.remove('open');
+                if (o.id !== state.source()) {
+                    if (this.srcSelEl)
+                        this.srcSelEl.value = o.id;
+                    if (this.setSrcSelEl)
+                        this.setSrcSelEl.value = o.id;
+                    this.switchSource(o.id);
+                }
+                else if (o.symbol) {
+                    this.setSymbol(o.symbol);
+                }
+            });
+            list.appendChild(row);
+        }
+        if (!hits.length) {
+            const em = document.createElement('div');
+            em.className = 'ot-empty';
+            em.textContent = 'Tidak ada hasil';
+            list.appendChild(em);
+        }
+    }
+    bindSearchModal() {
+        const modal = this.searchModalEl;
+        if (!modal || !this.searchInputEl || !this.searchListEl)
+            return;
+        this.searchInputEl.addEventListener('input', () => this.renderSearchList(this.searchInputEl.value));
+        this.searchInputEl.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                const first = this.searchListEl.querySelector('.sr-row');
+                first?.click();
+            }
+            else if (e.key === 'Escape') {
+                e.stopPropagation();
+                modal.classList.remove('open');
+            }
+        });
+        modal.addEventListener('click', (e) => { if (e.target === modal)
+            modal.classList.remove('open'); });
+        // klik dua kali pada dropdown sumber = buka quick search (ala TV klik nama simbol)
+        this.srcSelEl?.addEventListener('dblclick', () => this.openSearchModal());
     }
     closeAllPopovers() {
         for (const p of [this.cntPanelEl, this.chartPanelEl, this.indPanelEl])
@@ -727,8 +922,7 @@ export class ChartApp {
         if (this.btnIndEl) {
             this.btnIndEl.addEventListener('click', (e) => {
                 e.stopPropagation();
-                this.syncIndicatorPanel();
-                this.togglePanel(this.indPanelEl, this.btnIndEl);
+                this.toggleSettingsTab('indicators');
             });
         }
         // Gear: buka/tutup bagian parameter per indikator (gaya panel settings DeepChart)
@@ -829,7 +1023,7 @@ export class ChartApp {
         if (this.btnChartSetEl) {
             this.btnChartSetEl.addEventListener('click', (e) => {
                 e.stopPropagation();
-                this.togglePanel(this.chartPanelEl, this.btnChartSetEl);
+                this.toggleSettingsTab('appearance');
             });
         }
         this.buildSwatches(this.swCandleUpEl, () => settings.data.candleUp, (c) => {
@@ -1130,6 +1324,12 @@ export class ChartApp {
                     history.redo();
                     return;
                 }
+                // Porting TV: Ctrl+K = quick search simbol/sumber
+                if (k === 'k') {
+                    e.preventDefault();
+                    this.openSearchModal();
+                    return;
+                }
                 // TV-4: Ctrl+C / Ctrl+V — salin & tempel objek gambar terpilih
                 if (k === 'c') {
                     e.preventDefault();
@@ -1322,12 +1522,11 @@ export class ChartApp {
                     break;
                 case 'i':
                 case 'I':
-                    this.syncIndicatorPanel();
-                    this.togglePanel(this.indPanelEl, this.btnIndEl);
+                    this.toggleSettingsTab('indicators');
                     break;
                 case 's':
                 case 'S':
-                    this.toggleChartPanel();
+                    this.toggleSettingsTab('appearance');
                     break;
                 // TV-1: plain T/H/L/F/R dilepas dari tool (sekarang Alt+T/H/V/F & Alt+Shift+R — lihat blok Alt di atas)
                 case 'v':
@@ -1335,7 +1534,13 @@ export class ChartApp {
                     this.setTool(null);
                     break;
                 case 'Escape':
-                    if (this.shortcutsModalEl?.classList.contains('open')) {
+                    if (this.settingsModalEl?.classList.contains('open')) {
+                        this.settingsModalEl.classList.remove('open');
+                    }
+                    else if (this.searchModalEl?.classList.contains('open')) {
+                        this.searchModalEl.classList.remove('open');
+                    }
+                    else if (this.shortcutsModalEl?.classList.contains('open')) {
                         this.shortcutsModalEl.classList.remove('open');
                     }
                     else if (this.anyPopoverOpen()) {
@@ -1749,6 +1954,9 @@ export class ChartApp {
         const sym = `${state.symbol()} · ${this.tfLabel(state.tf())} · ${state.source()}`;
         if (this.lgSymEl.textContent !== sym)
             this.lgSymEl.textContent = sym;
+        // Porting TV: tombol simbol di top bar menampilkan simbol aktif, klik = quick search
+        if (this.symBtnEl && this.symBtnEl.textContent !== state.symbol())
+            this.symBtnEl.textContent = state.symbol();
         // OHLC: saat crosshair aktif pakai bar di kursor, jika tidak pakai bar terakhir
         const bars = this.bars;
         if (this.lgOhlcEl) {
@@ -1903,8 +2111,7 @@ export class ChartApp {
                 return;
             const act = b.dataset['lg'];
             if (act === 'tpo-set') {
-                this.syncIndicatorPanel();
-                this.togglePanel(this.indPanelEl, this.btnIndEl, true);
+                this.showSettingsTab('indicators');
             }
             else if (act === 'tpo-off') {
                 dispatch('chart.setTpoProfile', { tag: null }, { record: false });
@@ -2471,6 +2678,8 @@ export class ChartApp {
                 this.updateTfGroupUI();
                 if (this.srcSelEl)
                     this.srcSelEl.value = state.source();
+                if (this.setSrcSelEl)
+                    this.setSrcSelEl.value = state.source();
                 this.updateCntUI();
                 this.syncSettingsUI();
                 this.syncBottomToolbar();
@@ -2508,12 +2717,16 @@ export class ChartApp {
     /** TV-3: buka panel/modal sesuai permintaan aksi ui.openPanel. */
     openPanel(panel, id) {
         if (panel === 'settings') {
-            this.syncSettingsUI();
-            this.togglePanel(this.chartPanelEl, this.btnChartSetEl, true);
+            this.showSettingsTab('appearance');
         }
         else if (panel === 'indicators') {
-            this.syncIndicatorPanel();
-            this.togglePanel(this.indPanelEl, this.btnIndEl, true);
+            this.showSettingsTab('indicators');
+        }
+        else if (panel === 'data') {
+            this.showSettingsTab('data');
+        }
+        else if (panel === 'scales') {
+            this.showSettingsTab('scales');
         }
         else if (panel === 'shortcuts') {
             document.getElementById('shortcutsModal')?.classList.add('open');
@@ -2523,7 +2736,7 @@ export class ChartApp {
         }
         else if (panel === 'object' && id) {
             dispatch('drawing.select', { id }, { record: false });
-            this.syncObjectPanel();
+            this.showSettingsTab('object');
         }
     }
     /** TV-3: context menu klik-kanan — 4 target: area chart, objek gambar, sumbu Y, sumbu X. */
