@@ -9,6 +9,7 @@ import { AxisRenderer } from './axis.js';
 import { CrosshairRenderer } from './crosshair.js';
 import { TpoRenderer } from './tpo.js';
 import { DrawingStore, DrawingRenderer, createDrawing, screenXToTime, timeToScreenX, } from './drawing.js';
+import { ContextMenu } from './ctxmenu.js';
 import { PanZoom } from './panzoom.js';
 import { ChartClient } from './client.js';
 import { fmtPrice, fmtChg, fmtPct, decimalsOf, formatVol } from './util.js';
@@ -86,6 +87,7 @@ export class ChartApp {
     cfgResetEl = null;
     // Panel pengaturan OBJEK drawing (muncul saat sebuah gambar dipilih)
     objPanelEl = null;
+    ctxMenu;
     objTitleEl = null;
     objColorsEl = null;
     objWidthEl = null;
@@ -257,6 +259,8 @@ export class ChartApp {
         this.bindDrawingUI();
         this.bindDrawingMouse();
         this.bindDrawingTouch();
+        this.ctxMenu = new ContextMenu();
+        this.bindContextMenus();
         // WebGL context first (with Canvas 2D fallback support)
         try {
             this.glCtx = initGL(this.glCanvas);
@@ -1975,7 +1979,97 @@ export class ChartApp {
             tpoSetLetters: (on) => this.tpo.setLetters(on),
             getDrawing: (id) => this.drawingStore.getDrawing(id),
             drawingStore: () => this.drawingStore,
+            openPanel: (panel, id) => this.openPanel(panel, id),
+            snapshot: () => { void this.exportPNG(); },
         };
+    }
+    /** TV-3: buka panel/modal sesuai permintaan aksi ui.openPanel. */
+    openPanel(panel, id) {
+        if (panel === 'settings') {
+            this.syncSettingsUI();
+            this.togglePanel(this.chartPanelEl, this.btnChartSetEl, true);
+        }
+        else if (panel === 'indicators') {
+            this.syncIndicatorPanel();
+            this.togglePanel(this.indPanelEl, this.btnIndEl, true);
+        }
+        else if (panel === 'shortcuts') {
+            document.getElementById('shortcutsModal')?.classList.add('open');
+        }
+        else if (panel === 'goto') {
+            this.openGoToDialog();
+        }
+        else if (panel === 'object' && id) {
+            dispatch('drawing.select', { id }, { record: false });
+            this.syncObjectPanel();
+        }
+    }
+    /** TV-3: context menu klik-kanan — 4 target: area chart, objek gambar, sumbu Y, sumbu X. */
+    bindContextMenus() {
+        const chartMain = document.getElementById('chartMain');
+        const yAxis = document.getElementById('yAxis');
+        const xAxis = document.getElementById('xAxis');
+        if (chartMain) {
+            chartMain.addEventListener('contextmenu', (e) => {
+                e.preventDefault();
+                const rect = this.glCanvas.getBoundingClientRect();
+                const dpr = window.devicePixelRatio || 1;
+                const px = (e.clientX - rect.left) * dpr;
+                const py = (e.clientY - rect.top) * dpr;
+                const hit = this.drawingStore.hitTest(px, py, this.vp, this.bars);
+                if (hit)
+                    this.showObjectMenu(hit.drawing, e.clientX, e.clientY);
+                else
+                    this.showAreaMenu(px, py, e.clientX, e.clientY);
+            });
+        }
+        yAxis?.addEventListener('contextmenu', (e) => {
+            e.preventDefault();
+            this.showYAxisMenu(e.clientX, e.clientY);
+        });
+        xAxis?.addEventListener('contextmenu', (e) => {
+            e.preventDefault();
+            this.showXAxisMenu(e.clientX, e.clientY);
+        });
+    }
+    showAreaMenu(px, py, cx, cy) {
+        const price = this.vp.screenToY(py);
+        const time = this.vp.screenToX(px);
+        const style = { ...this.drawingStore.defaultStyle };
+        this.ctxMenu.show(cx, cy, [
+            { label: 'Reset chart', action: () => dispatch('view.resetToLive', {}) },
+            { label: 'Garis horizontal di harga ini', action: () => dispatch('drawing.add', { drawing: createDrawing('hline', [{ time, price }], style) }) },
+            { label: 'Garis vertikal di waktu ini', action: () => dispatch('drawing.add', { drawing: createDrawing('vline', [{ time, price }], style) }) },
+            { label: 'Zoom in', action: () => dispatch('view.zoom', { factor: 1 / 1.25, anchorPx: this.vp.w / 2, followOff: true }) },
+            { label: 'Zoom out', action: () => dispatch('view.zoom', { factor: 1.25, anchorPx: this.vp.w / 2, followOff: true }) },
+            { label: 'Snapshot PNG', action: () => dispatch('ui.snapshot', {}, { record: false }) },
+            { label: 'Pengaturan chart…', action: () => dispatch('ui.openPanel', { panel: 'settings' }, { record: false }) },
+            { label: 'Indikator…', action: () => dispatch('ui.openPanel', { panel: 'indicators' }, { record: false }) },
+            { label: 'Shortcuts…', action: () => dispatch('ui.openPanel', { panel: 'shortcuts' }, { record: false }) },
+        ]);
+    }
+    showObjectMenu(d, cx, cy) {
+        this.ctxMenu.show(cx, cy, [
+            { label: 'Properti…', action: () => dispatch('ui.openPanel', { panel: 'object', id: d.id }, { record: false }) },
+            { label: 'Clone', action: () => dispatch('drawing.clone', { id: d.id }) },
+            { label: d.locked ? 'Buka kunci' : 'Kunci', checked: d.locked, action: () => dispatch('drawing.mutate', { id: d.id, apply: (dd) => { dd.locked = !dd.locked; } }) },
+            { label: 'Hapus', action: () => dispatch('drawing.remove', { id: d.id }) },
+        ]);
+    }
+    showYAxisMenu(cx, cy) {
+        this.ctxMenu.show(cx, cy, [
+            { label: 'Auto fit', action: () => dispatch('view.setAutoFitY', { on: true }, { record: false }) },
+            { label: 'Log scale', checked: state.priceLog(), action: () => dispatch('view.setPriceMode', { log: !state.priceLog() }, { record: false }) },
+            { label: 'Invert scale', checked: state.priceInvert(), action: () => dispatch('view.setPriceMode', { invert: !state.priceInvert() }, { record: false }) },
+            { label: 'Lock scale', checked: state.priceLocked(), action: () => dispatch('view.setPriceMode', { locked: !state.priceLocked() }, { record: false }) },
+            { label: 'Reset price scale', action: () => dispatch('view.resetPriceScale', {}, { record: false }) },
+        ]);
+    }
+    showXAxisMenu(cx, cy) {
+        this.ctxMenu.show(cx, cy, [
+            { label: 'Ke tanggal…', action: () => dispatch('ui.openPanel', { panel: 'goto' }, { record: false }) },
+            { label: 'Reset time scale', action: () => dispatch('view.resetTimeScale', {}) },
+        ]);
     }
     /** Effect: signal state -> objek live yang dipakai renderer + UI. */
     installEffects() {

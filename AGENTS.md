@@ -13,7 +13,7 @@ cargo build --release --bin mcdash
 cd web && npm test            # 16 tes unit frontend (kernel signal + registry aksi/undo-redo)
 ```
 
-## Status: M3 — Professional Trading Chart (SELESAI) → M4 aktif (TV-0, TV-1, TV-2 SELESAI)
+## Status: M3 — Professional Trading Chart (SELESAI) → M4 aktif (TV-0, TV-1, TV-2, TV-3 SELESAI)
 - Halaman `/chart` — full professional trading chart bergaya ATAS/DeepChart
 - Phase 1: Candlestick + Volume + Zoom/Pan + Realtime (✅ Selesai)
 - Phase 2: Crosshair + Multi-TF + Info Box + Y-Drag + Auto-Follow (✅ Selesai)
@@ -39,5 +39,9 @@ cd web && npm test            # 16 tes unit frontend (kernel signal + registry a
     `yToScreen/screenToY`, `fitY` diabaikan saat locked), `Alt+G` go-to-date (dialog + aksi
     `view.goToIndex` yang bisa di-undo), dbl-click sumbu Y = auto-fit, badge harga terakhir di sumbu
     mengikuti arah candle (hijau/merah); 23 tes pass.
-  - Berikutnya: **TV-3** (context menu klik-kanan 4 target) — lihat tabel fase di `.agents/docs/ui-proposal.md` §7).
+  - **TV-3 ✅ SELESAI (2026-12-02)**: context menu klik-kanan 4 target (`ctxmenu.ts`, semua item via `dispatch`):
+    area chart (reset, hline/vline di kursor, zoom, snapshot, buka panel), objek gambar via `hitTest`
+    (properti/clone/kunci/hapus — aksi baru `drawing.clone`), sumbu Y (auto-fit, log/invert/lock/reset price scale),
+    sumbu X (go-to-date, `view.resetTimeScale`); aksi UI baru `ui.openPanel`/`ui.snapshot` (record:false); 26 tes pass.
+  - Berikutnya: **TV-4** (sistem drawing lengkap: ray/ellipse/teks/measure, properties dialog, magnet, multi-select) — lihat tabel fase di `.agents/docs/ui-proposal.md` §7).
 - Bahasa respons: **Bahasa Indonesia**

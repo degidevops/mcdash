@@ -7,6 +7,7 @@ import { ActionRegistry, type ActionApi, type DispatchOptions } from './registry
 import { registerViewActions } from './view.js';
 import { registerDrawingActions } from './drawing.js';
 import { registerChartActions } from './chart.js';
+import { registerUiActions } from './ui.js';
 
 export const registry = new ActionRegistry(state);
 export const history = registry.history;
@@ -16,6 +17,7 @@ export function registerAllActions(api: ActionApi): void {
   registerViewActions(registry);
   registerDrawingActions(registry);
   registerChartActions(registry);
+  registerUiActions(registry);
 }
 
 export function dispatch<A>(id: string, args: A, opts?: DispatchOptions): void {

@@ -6,6 +6,7 @@ import { ActionRegistry } from './registry.js';
 import { registerViewActions } from './view.js';
 import { registerDrawingActions } from './drawing.js';
 import { registerChartActions } from './chart.js';
+import { registerUiActions } from './ui.js';
 export const registry = new ActionRegistry(state);
 export const history = registry.history;
 export function registerAllActions(api) {
@@ -13,6 +14,7 @@ export function registerAllActions(api) {
     registerViewActions(registry);
     registerDrawingActions(registry);
     registerChartActions(registry);
+    registerUiActions(registry);
 }
 export function dispatch(id, args, opts) {
     registry.dispatch(id, args, opts);

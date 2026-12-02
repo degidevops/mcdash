@@ -46,6 +46,10 @@ export interface ActionApi {
   tpoSetLetters(on: boolean): void;
   getDrawing(id: string): Drawing | undefined;
   drawingStore(): DrawingStore;
+  /** TV-3: buka panel/modal dari menu (settings, indicators, shortcuts, goto, object). */
+  openPanel(panel: string, id?: string): void;
+  /** TV-3: snapshot chart ke file PNG. */
+  snapshot(): void;
 }
 
 export interface ActionCtx {

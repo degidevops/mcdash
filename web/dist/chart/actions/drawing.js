@@ -145,4 +145,38 @@ export function registerDrawingActions(reg) {
             };
         },
     });
+    reg.register({
+        id: 'drawing.clone',
+        label: 'Clone gambar',
+        run: ({ id }, ctx) => {
+            const store = ctx.api.drawingStore();
+            const src = ctx.api.getDrawing(id);
+            if (!src)
+                return;
+            const clone = structuredClone(src);
+            clone.id = `${src.type}-${Date.now().toString(36)}-${Math.floor(Math.random() * 1e6).toString(36)}`;
+            // Offset kecil supaya clone terlihat sebagai objek baru (lalu bisa langsung di-drag).
+            for (const p of clone.points)
+                p.time += 3;
+            const beforeSel = ctx.state.selectedDrawingId();
+            const apply = () => {
+                store.addDrawing(clone);
+                store.setSelected(clone.id);
+                ctx.state.selectedDrawingId.set(clone.id);
+                ctx.api.persistDrawings();
+                bump(ctx);
+            };
+            const revert = () => {
+                const i = store.drawings.findIndex(d => d.id === clone.id);
+                if (i >= 0)
+                    store.drawings.splice(i, 1);
+                store.setSelected(beforeSel);
+                ctx.state.selectedDrawingId.set(beforeSel);
+                ctx.api.persistDrawings();
+                bump(ctx);
+            };
+            apply();
+            return { undo: revert, redo: apply };
+        },
+    });
 }

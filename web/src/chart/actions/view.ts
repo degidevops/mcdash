@@ -196,4 +196,17 @@ export function registerViewActions(reg: ActionRegistry): void {
       ctx.api.afterViewportChange();
     },
   });
+
+  reg.register<{}>({
+    id: 'view.resetTimeScale',
+    label: 'Reset skala waktu',
+    run: (_args, ctx) =>
+      vpPatch(ctx, () => {
+        const vp = ctx.api.viewport();
+        const total = ctx.api.barsLen();
+        const show = Math.min(total, 120);
+        vp.xMax = total + 5;
+        vp.xMin = vp.xMax - show;
+      }, true),
+  });
 }

@@ -38,6 +38,8 @@ function makeFakeApi() {
     tpoSetLetters: () => {},
     getDrawing: (id) => store.getDrawing(id),
     drawingStore: () => store,
+    openPanel: () => {},
+    snapshot: () => {},
   };
   return { api, vp, store, calls };
 }
@@ -327,3 +329,39 @@ function setupFresh() {
   store.clearAll();
   return { api, vp, store, calls };
 }
+
+test('TV-3 drawing.clone: duplikasi + offset, undo menghapus clone', () => {
+  const { store } = setupFresh();
+  dispatch('drawing.add', { drawing: { id: 'orig-1', type: 'hline', points: [{ time: 100, price: 2000 }], style: { color: '#FFD700', width: 1 }, visible: true, locked: false } });
+  const n0 = store.drawings.length;
+  dispatch('drawing.clone', { id: 'orig-1' });
+  assert.equal(store.drawings.length, n0 + 1);
+  const clone = store.drawings.find(d => d.id !== 'orig-1');
+  assert.equal(clone.type, 'hline');
+  assert.ok(clone.points[0].time > 100, 'clone di-offset di sumbu waktu');
+  assert.equal(state.selectedDrawingId(), clone.id);
+  history.undo();
+  assert.equal(store.drawings.length, n0);
+  assert.equal(store.drawings[0].id, 'orig-1');
+  history.redo();
+  assert.equal(store.drawings.length, n0 + 1);
+});
+
+test('TV-3 view.resetTimeScale: kembali ke ~120 bar di ujung + terekam', () => {
+  const { vp } = setupFresh();
+  vp.xMin = 0; vp.xMax = 500;
+  dispatch('view.resetTimeScale', {});
+  assert.equal(vp.xMax, 505);
+  assert.equal(vp.xMin, 505 - 120);
+  history.undo();
+  assert.equal(vp.xMin, 0);
+  assert.equal(vp.xMax, 500);
+});
+
+test('TV-3 ui.openPanel & ui.snapshot tidak masuk riwayat', () => {
+  setupFresh();
+  const before = history.canUndo();
+  dispatch('ui.openPanel', { panel: 'settings' }, { record: false });
+  dispatch('ui.snapshot', {}, { record: false });
+  assert.equal(history.canUndo(), before);
+});
