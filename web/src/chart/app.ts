@@ -96,6 +96,9 @@ export class ChartApp {
   private chartPanelEl: HTMLElement | null = null;
   private swCandleUpEl: HTMLElement | null = null;
   private swCandleDownEl: HTMLElement | null = null;
+  private swLineColorEl: HTMLElement | null = null;
+  private chartStyleSelEl: HTMLSelectElement | null = null;
+  private cfgStyleSelEl: HTMLSelectElement | null = null;
   private segBodyEl: HTMLElement | null = null;
   private cfgGridEl: HTMLInputElement | null = null;
   private cfgCountdownEl: HTMLInputElement | null = null;
@@ -266,6 +269,9 @@ export class ChartApp {
     this.chartPanelEl = document.getElementById('chartPanel');
     this.swCandleUpEl = document.getElementById('swCandleUp');
     this.swCandleDownEl = document.getElementById('swCandleDown');
+    this.swLineColorEl = document.getElementById('swLineColor');
+    this.chartStyleSelEl = document.getElementById('chartStyleSel') as HTMLSelectElement | null;
+    this.cfgStyleSelEl = document.getElementById('cfgStyleSel') as HTMLSelectElement | null;
     this.segBodyEl = document.getElementById('segBody');
     this.cfgGridEl = document.getElementById('cfgGrid') as HTMLInputElement | null;
     this.cfgCountdownEl = document.getElementById('cfgCountdown') as HTMLInputElement | null;
@@ -845,6 +851,14 @@ export class ChartApp {
     this.buildSwatches(this.swCandleDownEl, () => settings.data.candleDown, (c) => {
       dispatch('chart.setSetting', { key: 'candleDown', value: c }, { record: false });
     });
+    this.buildSwatches(this.swLineColorEl, () => settings.data.lineColor, (c) => {
+      dispatch('chart.setSetting', { key: 'lineColor', value: c }, { record: false });
+    });
+    const onStyle = (v: string) => {
+      dispatch('chart.setSetting', { key: 'chartStyle', value: v }, { record: false });
+    };
+    this.chartStyleSelEl?.addEventListener('change', () => { if (this.chartStyleSelEl) onStyle(this.chartStyleSelEl.value); });
+    this.cfgStyleSelEl?.addEventListener('change', () => { if (this.cfgStyleSelEl) onStyle(this.cfgStyleSelEl.value); });
     this.bindSegmented(this.segBodyEl, () => String(settings.data.bodyWidth), (v) => {
       const n = parseFloat(v);
       if (!isNaN(n)) {
@@ -874,6 +888,9 @@ export class ChartApp {
   private syncSettingsUI(): void {
     this.syncSwatches(this.swCandleUpEl, settings.data.candleUp);
     this.syncSwatches(this.swCandleDownEl, settings.data.candleDown);
+    this.syncSwatches(this.swLineColorEl, settings.data.lineColor);
+    if (this.chartStyleSelEl) this.chartStyleSelEl.value = settings.data.chartStyle;
+    if (this.cfgStyleSelEl) this.cfgStyleSelEl.value = settings.data.chartStyle;
     this.syncSegmented(this.segBodyEl, String(settings.data.bodyWidth));
     if (this.cfgGridEl) this.cfgGridEl.checked = settings.data.showGrid;
     if (this.cfgCountdownEl) this.cfgCountdownEl.checked = settings.data.showCountdown;

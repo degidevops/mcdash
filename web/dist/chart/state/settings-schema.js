@@ -1,6 +1,18 @@
 // Skema & validasi pengaturan chart — MURNI tanpa DOM/localStorage agar bisa
 // dites di Node. settings.ts (singleton + localStorage) memakai modul ini.
+export const CHART_STYLES = ['candle', 'hollow', 'bars', 'line', 'area', 'ha', 'baseline'];
+export const CHART_STYLE_LABELS = {
+    candle: 'Candlestick',
+    hollow: 'Hollow candles',
+    bars: 'Bars (OHLC)',
+    line: 'Line',
+    area: 'Area',
+    ha: 'Heikin Ashi',
+    baseline: 'Baseline',
+};
 export const DEFAULT_SETTINGS = {
+    chartStyle: 'candle',
+    lineColor: '#2962FF',
     candleUp: '#26A69A',
     candleDown: '#EF5350',
     bodyWidth: 0.38,
@@ -21,10 +33,15 @@ function isHexColor(v) {
  *  Mengembalikan nilai yang sudah di-clamp; { ok: false } bila key/tipe tidak valid. */
 export function sanitizeSetting(key, value) {
     switch (key) {
+        case 'chartStyle':
+            return typeof value === 'string' && CHART_STYLES.includes(value)
+                ? { ok: true, value: value }
+                : { ok: false };
         case 'candleUp':
         case 'candleDown':
         case 'volumeUp':
         case 'volumeDown':
+        case 'lineColor':
             return isHexColor(value) ? { ok: true, value } : { ok: false };
         case 'bodyWidth':
             return typeof value === 'number' && isFinite(value) ? { ok: true, value: clamp(value, 0.2, 0.5) } : { ok: false };

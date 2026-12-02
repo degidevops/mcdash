@@ -212,6 +212,15 @@ a.tb-ic{text-decoration:none}
       <div class="tf-group" id="tfGroup" title="Timeframe chart (shortcut: 1–6)">
         <button data-tf="1">1m</button><button data-tf="5">5m</button><button data-tf="15">15m</button><button data-tf="60">1h</button><button data-tf="240">4h</button><button data-tf="1440">D</button>
       </div>
+      <select id="chartStyleSel" class="tb-sel" title="Gaya chart (TV-5)">
+        <option value="candle">Candlestick</option>
+        <option value="hollow">Hollow</option>
+        <option value="bars">Bars</option>
+        <option value="line">Line</option>
+        <option value="area">Area</option>
+        <option value="ha">Heikin Ashi</option>
+        <option value="baseline">Baseline</option>
+      </select>
     </div>
     <div class="hd-grp">
       <button id="btnInd" class="tb-btn" title="Indikator & parameter TPO/Volume (Shortcut: I)">
@@ -265,6 +274,18 @@ a.tb-ic{text-decoration:none}
   <!-- ===== Panel Pengaturan: CHART &amp; CANDLE ===== -->
   <div class="cfg-panel" id="chartPanel">
     <div class="cfg-head">PENGATURAN CHART</div>
+    <div class="cfg-cap">GAYA CHART</div>
+    <select id="cfgStyleSel" class="cfg-input" style="width:100%">
+      <option value="candle">Candlestick</option>
+      <option value="hollow">Hollow candles</option>
+      <option value="bars">Bars (OHLC)</option>
+      <option value="line">Line</option>
+      <option value="area">Area</option>
+      <option value="ha">Heikin Ashi</option>
+      <option value="baseline">Baseline</option>
+    </select>
+    <div class="cfg-swrow"><span class="cfg-lbl">Warna garis</span><span class="cfg-sw" id="swLineColor"></span></div>
+    <div class="cfg-sep"></div>
     <div class="cfg-cap">CANDLE — WARNA</div>
     <div class="cfg-swrow"><span class="cfg-lbl">Naik</span><span class="cfg-sw" id="swCandleUp"></span></div>
     <div class="cfg-swrow"><span class="cfg-lbl">Turun</span><span class="cfg-sw" id="swCandleDown"></span></div>

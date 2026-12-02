@@ -81,6 +81,9 @@ export class ChartApp {
     chartPanelEl = null;
     swCandleUpEl = null;
     swCandleDownEl = null;
+    swLineColorEl = null;
+    chartStyleSelEl = null;
+    cfgStyleSelEl = null;
     segBodyEl = null;
     cfgGridEl = null;
     cfgCountdownEl = null;
@@ -226,6 +229,9 @@ export class ChartApp {
         this.chartPanelEl = document.getElementById('chartPanel');
         this.swCandleUpEl = document.getElementById('swCandleUp');
         this.swCandleDownEl = document.getElementById('swCandleDown');
+        this.swLineColorEl = document.getElementById('swLineColor');
+        this.chartStyleSelEl = document.getElementById('chartStyleSel');
+        this.cfgStyleSelEl = document.getElementById('cfgStyleSel');
         this.segBodyEl = document.getElementById('segBody');
         this.cfgGridEl = document.getElementById('cfgGrid');
         this.cfgCountdownEl = document.getElementById('cfgCountdown');
@@ -813,6 +819,16 @@ export class ChartApp {
         this.buildSwatches(this.swCandleDownEl, () => settings.data.candleDown, (c) => {
             dispatch('chart.setSetting', { key: 'candleDown', value: c }, { record: false });
         });
+        this.buildSwatches(this.swLineColorEl, () => settings.data.lineColor, (c) => {
+            dispatch('chart.setSetting', { key: 'lineColor', value: c }, { record: false });
+        });
+        const onStyle = (v) => {
+            dispatch('chart.setSetting', { key: 'chartStyle', value: v }, { record: false });
+        };
+        this.chartStyleSelEl?.addEventListener('change', () => { if (this.chartStyleSelEl)
+            onStyle(this.chartStyleSelEl.value); });
+        this.cfgStyleSelEl?.addEventListener('change', () => { if (this.cfgStyleSelEl)
+            onStyle(this.cfgStyleSelEl.value); });
         this.bindSegmented(this.segBodyEl, () => String(settings.data.bodyWidth), (v) => {
             const n = parseFloat(v);
             if (!isNaN(n)) {
@@ -841,6 +857,11 @@ export class ChartApp {
     syncSettingsUI() {
         this.syncSwatches(this.swCandleUpEl, settings.data.candleUp);
         this.syncSwatches(this.swCandleDownEl, settings.data.candleDown);
+        this.syncSwatches(this.swLineColorEl, settings.data.lineColor);
+        if (this.chartStyleSelEl)
+            this.chartStyleSelEl.value = settings.data.chartStyle;
+        if (this.cfgStyleSelEl)
+            this.cfgStyleSelEl.value = settings.data.chartStyle;
         this.syncSegmented(this.segBodyEl, String(settings.data.bodyWidth));
         if (this.cfgGridEl)
             this.cfgGridEl.checked = settings.data.showGrid;
