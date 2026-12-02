@@ -2035,6 +2035,10 @@ export class ChartApp {
             case 'zoomYCenter':
                 dispatch('view.zoomYCenter', { factor: intent.factor }, { group });
                 break;
+            case 'zoomXAt':
+                // TV-2: drag pada sumbu bawah = zoom waktu di titik anchor (view.zoom sudah mendukung anchorPx)
+                dispatch('view.zoom', { factor: intent.factor, anchorPx: intent.anchorPx, followOff: intent.followOff }, { group });
+                break;
             case 'zoomBoth':
                 // TV-2: Ctrl+wheel — zoom waktu + harga sekaligus di titik kursor (satu entri riwayat)
                 dispatch('view.zoom', { factor: intent.factor, anchorPx: intent.anchorPx, followOff: intent.followOff }, { group });

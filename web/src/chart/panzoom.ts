@@ -10,6 +10,7 @@ export type ViewIntent =
   | { kind: 'zoomX'; factor: number; followOff?: boolean; wheel?: boolean }
   | { kind: 'zoomYCenter'; factor: number; wheel?: boolean }
   | { kind: 'zoomBoth'; factor: number; anchorPx: number; anchorPy: number; followOff?: boolean; wheel?: boolean }
+  | { kind: 'zoomXAt'; factor: number; anchorPx: number; followOff?: boolean }
   | { kind: 'autoFitY'; on: boolean }
   | { kind: 'follow'; on: boolean };
 
@@ -90,28 +91,37 @@ export class PanZoom {
   }
 
   private bindXAxis(): void {
-    let draggingX = false;
+    let dragMode = 0; // 0 = off, 1 = zoom X (default), 2 = pan (Shift)
     let lastX = 0;
+    let startAnchorPx = 0;
 
     this.xAxisEl.addEventListener('mousedown', (e: MouseEvent) => {
       if (e.button !== 0) return;
-      draggingX = true;
+      const dpr = window.devicePixelRatio || 1;
+      const rect = this.el.getBoundingClientRect();
+      dragMode = e.shiftKey ? 2 : 1;
       lastX = e.clientX;
+      startAnchorPx = (e.clientX - rect.left) * dpr;
       this.cb.onGestureBegin();
       e.preventDefault();
     });
 
     window.addEventListener('mousemove', (e: MouseEvent) => {
-      if (!draggingX) return;
+      if (!dragMode) return;
       const dpr = window.devicePixelRatio || 1;
       const dx = (e.clientX - lastX) * dpr;
       lastX = e.clientX;
-      this.cb.onIntent({ kind: 'pan', dxPx: dx, dyPx: 0, followOff: Math.abs(dx) > 2 });
+      if (dragMode === 2) {
+        this.cb.onIntent({ kind: 'pan', dxPx: dx, dyPx: 0, followOff: Math.abs(dx) > 2 });
+      } else {
+        // TV-2: drag sumbu X = zoom waktu yang di-anchor di titik awal klik (padanan zoom Y di sumbu harga)
+        this.cb.onIntent({ kind: 'zoomXAt', factor: 1 - dx / 300, anchorPx: startAnchorPx, followOff: true });
+      }
     });
 
     window.addEventListener('mouseup', () => {
-      if (draggingX) {
-        draggingX = false;
+      if (dragMode) {
+        dragMode = 0;
         this.cb.onGestureEnd();
       }
     });
