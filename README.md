@@ -152,7 +152,7 @@ Isi pesan: bias lengkap (dasar · close terakhir · realtime) + level per profil
 ```sh
 cargo test --release     # golden test vs engine Python, paritas bias+Telegram vs TS lama, pemicu Telegram, parser TV (87 tes)
 cd web && npm run typecheck   # tsc (atau: npm run typecheck:tsrs)
-cd web && npm test           # 16 tes unit halaman /chart: kernel signal + registry aksi (undo/redo, validasi) — TV-0
+cd web && npm test           # 36 tes unit halaman /chart: kernel signal + registry aksi (undo/redo, validasi, drawing TV-4)
 python3 tools/tv_compat_test.py target/release/mcdash web/dist   # klien TV Python vs Rust pada server tiruan yang sama
 python3 reference/python/gen_golden.py crates/core/tests/golden  # membuat ulang kasus golden dari engine Python
 ```

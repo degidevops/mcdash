@@ -1,6 +1,25 @@
 // Drawing Tools — Models, Storage, Hit Testing, and Canvas 2D Overlay Rendering
 // Part of Phase 4 & Phase 5: Professional Trading Chart (ATAS / DeepChart style)
 import { fmtDateShort } from './util.js';
+/** Jumlah titik yang dibutuhkan sebuah tool saat dibuat (TV-4). */
+export function pointsNeeded(type) {
+    return (type === 'hline' || type === 'vline' || type === 'crossline' || type === 'text') ? 1 : 2;
+}
+/** Format durasi detik menjadi "2j 30m" / "45m" / "90s" (untuk tool measure). */
+export function fmtDur(sec) {
+    const s = Math.abs(Math.round(sec));
+    if (s < 60)
+        return `${s}d`;
+    const m = Math.floor(s / 60);
+    if (m < 60)
+        return `${m}m`;
+    const h = Math.floor(m / 60);
+    const mm = m % 60;
+    if (h < 48)
+        return mm ? `${h}j ${mm}m` : `${h}j`;
+    const d = Math.floor(h / 24);
+    return `${d}hr`;
+}
 export const FIB_LEVELS = [
     { ratio: 0.0, label: '0.0%', color: '#787B86' },
     { ratio: 0.236, label: '23.6%', color: '#F23645', tint: 'rgba(242, 54, 69, 0.08)' },
@@ -115,6 +134,11 @@ export function createDrawing(type, points, style) {
         vline: '#00BCD4',
         fibonacci: '#FF9800',
         rectangle: '#2962FF',
+        ray: '#2962FF',
+        crossline: '#9C27B0',
+        ellipse: '#2962FF',
+        text: '#D1D4DC',
+        measure: '#FF9800',
     };
     return {
         id: 'd_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 7),
@@ -122,24 +146,56 @@ export function createDrawing(type, points, style) {
         points,
         style: {
             color: style?.color ?? defaultColors[type] ?? '#2962FF',
-            width: style?.width ?? (type === 'trendline' ? 2 : 1.5),
-            ...(style?.dash ? { dash: style.dash } : type === 'hline' || type === 'vline' ? { dash: [4, 4] } : {}),
+            width: style?.width ?? (type === 'trendline' || type === 'ray' ? 2 : 1.5),
+            ...(style?.dash ? { dash: style.dash } : (type === 'hline' || type === 'vline' || type === 'crossline') ? { dash: [4, 4] } : {}),
             extend: style?.extend ?? 'none',
         },
         visible: true,
         locked: false,
+        ...(type === 'text' ? { text: 'Teks' } : {}),
     };
 }
 export class DrawingStore {
     drawings = [];
     activeTool = null;
     selectedId = null;
+    /** TV-4: multi-select — semua id terpilih (selectedId = elemen pertama). */
+    selectedIds = [];
     pendingPoints = [];
     previewPoint = null;
     defaultStyle = {
         color: '#2962FF',
         width: 2,
     };
+    /** TV-4: preset gaya default per tool, disimpan di localStorage. */
+    presets = {};
+    /** Style default untuk sebuah tool: preset tersimpan > defaultStyle global. */
+    defaultFor(type) {
+        const p = this.presets[type];
+        return {
+            color: p?.color ?? this.defaultStyle.color,
+            width: p?.width ?? this.defaultStyle.width,
+            ...(p?.dash ? { dash: p.dash } : {}),
+            extend: p?.extend ?? 'none',
+        };
+    }
+    loadPresets() {
+        try {
+            const raw = localStorage.getItem('mcdash.drawing.presets.v1');
+            if (raw) {
+                const parsed = JSON.parse(raw);
+                if (parsed && typeof parsed === 'object')
+                    this.presets = parsed;
+            }
+        }
+        catch { /* localStorage tidak tersedia (tes Node) — diabaikan */ }
+    }
+    savePresets() {
+        try {
+            localStorage.setItem('mcdash.drawing.presets.v1', JSON.stringify(this.presets));
+        }
+        catch { /* abaikan */ }
+    }
     addDrawing(drawing) {
         this.drawings.push(drawing);
     }
@@ -147,9 +203,7 @@ export class DrawingStore {
         const idx = this.drawings.findIndex(d => d.id === id);
         if (idx !== -1) {
             this.drawings.splice(idx, 1);
-            if (this.selectedId === id) {
-                this.selectedId = null;
-            }
+            this.setSelectedIds(this.selectedIds.filter(s => s !== id));
         }
     }
     updateDrawing(id, update) {
@@ -163,12 +217,27 @@ export class DrawingStore {
     }
     clearAll() {
         this.drawings = [];
-        this.selectedId = null;
+        this.setSelectedIds([]);
         this.pendingPoints = [];
         this.previewPoint = null;
     }
     setSelected(id) {
-        this.selectedId = id;
+        this.setSelectedIds(id ? [id] : []);
+    }
+    setSelectedIds(ids) {
+        this.selectedIds = ids.filter(id => this.getDrawing(id) !== undefined || ids.length === 0);
+        this.selectedId = this.selectedIds[0] ?? null;
+    }
+    toggleSelected(id) {
+        if (this.selectedIds.includes(id)) {
+            this.setSelectedIds(this.selectedIds.filter(s => s !== id));
+        }
+        else {
+            this.setSelectedIds([...this.selectedIds, id]);
+        }
+    }
+    isSelected(id) {
+        return this.selectedIds.includes(id);
     }
     setActiveTool(tool) {
         this.activeTool = tool;
@@ -189,176 +258,190 @@ export class DrawingStore {
         const dpr = vp.dpr || 1;
         const handleHitRadius = Math.max(12 * dpr, 22);
         const lineHitTolerance = Math.max(10 * dpr, 18);
-        // 1. Check handles of selected drawing first (priority for resizing)
-        if (this.selectedId) {
-            const sel = this.getDrawing(this.selectedId);
-            if (sel && sel.visible && !sel.locked) {
-                if (sel.type === 'hline' && sel.points.length > 0) {
-                    const pt = sel.points[0];
-                    const x1 = pt.time ? timeToScreenX(pt.time, vp, bars) : vp.w / 2;
-                    const handleX = Math.max(30 * dpr, Math.min(vp.w - 50 * dpr, x1));
-                    const py = vp.yToScreen(pt.price);
-                    if (Math.hypot(screenX - handleX, screenY - py) <= handleHitRadius) {
-                        return { drawing: sel, hitType: 'point', pointIndex: 0 };
-                    }
-                }
-                else if (sel.type === 'rectangle' && sel.points.length >= 2) {
-                    const x1 = timeToScreenX(sel.points[0].time, vp, bars);
-                    const y1 = vp.yToScreen(sel.points[0].price);
-                    const x2 = timeToScreenX(sel.points[1].time, vp, bars);
-                    const y2 = vp.yToScreen(sel.points[1].price);
-                    const corners = [
-                        { x: x1, y: y1, idx: 0 },
-                        { x: x2, y: y2, idx: 1 },
-                        { x: x1, y: y2, idx: 2 },
-                        { x: x2, y: y1, idx: 3 },
-                    ];
-                    for (const c of corners) {
-                        if (Math.hypot(screenX - c.x, screenY - c.y) <= handleHitRadius) {
-                            return { drawing: sel, hitType: 'point', pointIndex: c.idx };
-                        }
-                    }
-                }
-                else {
-                    for (let i = 0; i < sel.points.length; i++) {
-                        const pt = sel.points[i];
-                        const px = timeToScreenX(pt.time, vp, bars);
-                        const py = sel.type === 'vline' ? vp.chartH / 2 : vp.yToScreen(pt.price);
-                        if (Math.hypot(screenX - px, screenY - py) <= handleHitRadius) {
-                            return { drawing: sel, hitType: 'point', pointIndex: i };
-                        }
-                    }
-                }
-            }
+        // 1. Check handles of selected drawings first (priority for resizing) — TV-4: semua selectedIds
+        for (const sid of this.selectedIds) {
+            const sel = this.getDrawing(sid);
+            if (!sel || !sel.visible || sel.locked)
+                continue;
+            const hit = this.pointHandleHit(sel, screenX, screenY, vp, bars, dpr, handleHitRadius);
+            if (hit)
+                return hit;
         }
         // 2. Check handles of all visible drawings (top-down in z-order)
         for (let i = this.drawings.length - 1; i >= 0; i--) {
             const d = this.drawings[i];
             if (!d.visible || d.locked)
                 continue;
-            if (d.type === 'hline' && d.points.length > 0) {
-                const pt = d.points[0];
-                const x1 = pt.time ? timeToScreenX(pt.time, vp, bars) : vp.w / 2;
-                const handleX = Math.max(30 * dpr, Math.min(vp.w - 50 * dpr, x1));
-                const py = vp.yToScreen(pt.price);
-                if (Math.hypot(screenX - handleX, screenY - py) <= handleHitRadius) {
-                    return { drawing: d, hitType: 'point', pointIndex: 0 };
-                }
-            }
-            else if (d.type === 'rectangle' && d.points.length >= 2) {
-                const x1 = timeToScreenX(d.points[0].time, vp, bars);
-                const y1 = vp.yToScreen(d.points[0].price);
-                const x2 = timeToScreenX(d.points[1].time, vp, bars);
-                const y2 = vp.yToScreen(d.points[1].price);
-                const corners = [
-                    { x: x1, y: y1, idx: 0 },
-                    { x: x2, y: y2, idx: 1 },
-                    { x: x1, y: y2, idx: 2 },
-                    { x: x2, y: y1, idx: 3 },
-                ];
-                for (const c of corners) {
-                    if (Math.hypot(screenX - c.x, screenY - c.y) <= handleHitRadius) {
-                        return { drawing: d, hitType: 'point', pointIndex: c.idx };
-                    }
-                }
-            }
-            else {
-                for (let pIdx = 0; pIdx < d.points.length; pIdx++) {
-                    const pt = d.points[pIdx];
-                    const px = timeToScreenX(pt.time, vp, bars);
-                    const py = d.type === 'vline' ? vp.chartH / 2 : vp.yToScreen(pt.price);
-                    if (Math.hypot(screenX - px, screenY - py) <= handleHitRadius) {
-                        return { drawing: d, hitType: 'point', pointIndex: pIdx };
-                    }
-                }
-            }
+            const hit = this.pointHandleHit(d, screenX, screenY, vp, bars, dpr, handleHitRadius);
+            if (hit)
+                return hit;
         }
         // 3. Check drawing bodies (top-down in z-order)
         for (let i = this.drawings.length - 1; i >= 0; i--) {
             const d = this.drawings[i];
             if (!d.visible)
                 continue;
-            if (d.type === 'hline') {
-                if (d.points.length < 1)
-                    continue;
-                const py = vp.yToScreen(d.points[0].price);
-                // Match line or right price badge
-                if (Math.abs(screenY - py) <= lineHitTolerance && screenX >= 0 && screenX <= vp.w + 10 * dpr) {
-                    return { drawing: d, hitType: 'body' };
+            const body = this.bodyHit(d, screenX, screenY, vp, bars, dpr, lineHitTolerance);
+            if (body)
+                return body;
+        }
+        return null;
+    }
+    /** TV-4: uji titik handle (point) sebuah drawing. */
+    pointHandleHit(d, screenX, screenY, vp, bars, dpr, radius) {
+        if (d.type === 'hline' && d.points.length > 0) {
+            const pt = d.points[0];
+            const x1 = pt.time ? timeToScreenX(pt.time, vp, bars) : vp.w / 2;
+            const handleX = Math.max(30 * dpr, Math.min(vp.w - 50 * dpr, x1));
+            const py = vp.yToScreen(pt.price);
+            if (Math.hypot(screenX - handleX, screenY - py) <= radius) {
+                return { drawing: d, hitType: 'point', pointIndex: 0 };
+            }
+            return null;
+        }
+        if ((d.type === 'rectangle' || d.type === 'ellipse') && d.points.length >= 2) {
+            const x1 = timeToScreenX(d.points[0].time, vp, bars);
+            const y1 = vp.yToScreen(d.points[0].price);
+            const x2 = timeToScreenX(d.points[1].time, vp, bars);
+            const y2 = vp.yToScreen(d.points[1].price);
+            const corners = [
+                { x: x1, y: y1, idx: 0 },
+                { x: x2, y: y2, idx: 1 },
+                { x: x1, y: y2, idx: 2 },
+                { x: x2, y: y1, idx: 3 },
+            ];
+            const n = d.type === 'ellipse' ? 2 : 4; // ellipse hanya 2 sudut yang bisa digeser
+            for (let c = 0; c < n; c++) {
+                const cn = corners[c];
+                if (Math.hypot(screenX - cn.x, screenY - cn.y) <= radius) {
+                    return { drawing: d, hitType: 'point', pointIndex: cn.idx };
                 }
             }
-            else if (d.type === 'vline') {
-                if (d.points.length < 1)
-                    continue;
+            return null;
+        }
+        for (let i = 0; i < d.points.length; i++) {
+            const pt = d.points[i];
+            const px = timeToScreenX(pt.time, vp, bars);
+            const py = d.type === 'vline' ? vp.chartH / 2 : vp.yToScreen(pt.price);
+            if (Math.hypot(screenX - px, screenY - py) <= radius) {
+                return { drawing: d, hitType: 'point', pointIndex: i };
+            }
+        }
+        return null;
+    }
+    /** TV-4: uji body (garis/area) sebuah drawing. */
+    bodyHit(d, screenX, screenY, vp, bars, dpr, tol) {
+        const t = d.type;
+        if (t === 'hline' || t === 'crossline') {
+            if (d.points.length < 1)
+                return null;
+            const py = vp.yToScreen(d.points[0].price);
+            // Match line or right price badge
+            if (Math.abs(screenY - py) <= tol && screenX >= 0 && screenX <= vp.w + 10 * dpr) {
+                return { drawing: d, hitType: 'body' };
+            }
+            if (t === 'crossline') {
                 const px = timeToScreenX(d.points[0].time, vp, bars);
-                if (Math.abs(screenX - px) <= lineHitTolerance && screenY >= 0 && screenY <= vp.chartH + 10 * dpr) {
+                if (Math.abs(screenX - px) <= tol && screenY >= 0 && screenY <= vp.chartH + 10 * dpr) {
                     return { drawing: d, hitType: 'body' };
                 }
             }
-            else if (d.type === 'trendline') {
-                if (d.points.length < 2)
-                    continue;
-                const x1 = timeToScreenX(d.points[0].time, vp, bars);
-                const y1 = vp.yToScreen(d.points[0].price);
-                const x2 = timeToScreenX(d.points[1].time, vp, bars);
-                const y2 = vp.yToScreen(d.points[1].price);
-                if (distToSegment(screenX, screenY, x1, y1, x2, y2) <= lineHitTolerance) {
+            return null;
+        }
+        if (t === 'vline') {
+            if (d.points.length < 1)
+                return null;
+            const px = timeToScreenX(d.points[0].time, vp, bars);
+            if (Math.abs(screenX - px) <= tol && screenY >= 0 && screenY <= vp.chartH + 10 * dpr) {
+                return { drawing: d, hitType: 'body' };
+            }
+            return null;
+        }
+        if (t === 'trendline' || t === 'ray' || t === 'measure') {
+            if (d.points.length < 2)
+                return null;
+            const x1 = timeToScreenX(d.points[0].time, vp, bars);
+            const y1 = vp.yToScreen(d.points[0].price);
+            const x2 = timeToScreenX(d.points[1].time, vp, bars);
+            const y2 = vp.yToScreen(d.points[1].price);
+            if (distToSegment(screenX, screenY, x1, y1, x2, y2) <= tol) {
+                return { drawing: d, hitType: 'body' };
+            }
+            return null;
+        }
+        if (t === 'rectangle' || t === 'ellipse') {
+            if (d.points.length < 2)
+                return null;
+            const x1 = timeToScreenX(d.points[0].time, vp, bars);
+            const y1 = vp.yToScreen(d.points[0].price);
+            const x2 = timeToScreenX(d.points[1].time, vp, bars);
+            const y2 = vp.yToScreen(d.points[1].price);
+            const minX = Math.min(x1, x2);
+            const maxX = Math.max(x1, x2);
+            const minY = Math.min(y1, y2);
+            const maxY = Math.max(y1, y2);
+            if (t === 'ellipse') {
+                const cx = (minX + maxX) / 2;
+                const cy = (minY + maxY) / 2;
+                const rx = Math.max((maxX - minX) / 2, 1);
+                const ry = Math.max((maxY - minY) / 2, 1);
+                const v = ((screenX - cx) / rx) ** 2 + ((screenY - cy) / ry) ** 2;
+                if (v <= 1.15)
+                    return { drawing: d, hitType: 'body' };
+                return null;
+            }
+            // rectangle: inside fill atau tepi
+            if (screenX >= minX - 4 * dpr && screenX <= maxX + 4 * dpr &&
+                screenY >= minY - 4 * dpr && screenY <= maxY + 4 * dpr) {
+                return { drawing: d, hitType: 'body' };
+            }
+            if (distToSegment(screenX, screenY, minX, minY, maxX, minY) <= tol ||
+                distToSegment(screenX, screenY, maxX, minY, maxX, maxY) <= tol ||
+                distToSegment(screenX, screenY, maxX, maxY, minX, maxY) <= tol ||
+                distToSegment(screenX, screenY, minX, maxY, minX, minY) <= tol) {
+                return { drawing: d, hitType: 'body' };
+            }
+            return null;
+        }
+        if (t === 'fibonacci') {
+            if (d.points.length < 2)
+                return null;
+            const p1 = d.points[0];
+            const p2 = d.points[1];
+            const x1 = timeToScreenX(p1.time, vp, bars);
+            const y1 = vp.yToScreen(p1.price);
+            const x2 = timeToScreenX(p2.time, vp, bars);
+            const y2 = vp.yToScreen(p2.price);
+            if (distToSegment(screenX, screenY, x1, y1, x2, y2) <= tol) {
+                return { drawing: d, hitType: 'body' };
+            }
+            const minX = Math.min(x1, x2);
+            const maxX = Math.max(x1, x2);
+            const width = Math.max(maxX - minX, 60 * dpr);
+            const priceDiff = p1.price - p2.price;
+            for (const level of FIB_LEVELS) {
+                const lvlPrice = p2.price + level.ratio * priceDiff;
+                const lvlY = vp.yToScreen(lvlPrice);
+                if (distToSegment(screenX, screenY, minX, lvlY, minX + width, lvlY) <= tol) {
                     return { drawing: d, hitType: 'body' };
                 }
             }
-            else if (d.type === 'rectangle') {
-                if (d.points.length < 2)
-                    continue;
-                const x1 = timeToScreenX(d.points[0].time, vp, bars);
-                const y1 = vp.yToScreen(d.points[0].price);
-                const x2 = timeToScreenX(d.points[1].time, vp, bars);
-                const y2 = vp.yToScreen(d.points[1].price);
-                const minX = Math.min(x1, x2);
-                const maxX = Math.max(x1, x2);
-                const minY = Math.min(y1, y2);
-                const maxY = Math.max(y1, y2);
-                // Check inside rect (fill area)
-                if (screenX >= minX - 4 * dpr && screenX <= maxX + 4 * dpr &&
-                    screenY >= minY - 4 * dpr && screenY <= maxY + 4 * dpr) {
-                    return { drawing: d, hitType: 'body' };
-                }
-                // Check edges with tolerance
-                if (distToSegment(screenX, screenY, minX, minY, maxX, minY) <= lineHitTolerance ||
-                    distToSegment(screenX, screenY, maxX, minY, maxX, maxY) <= lineHitTolerance ||
-                    distToSegment(screenX, screenY, maxX, maxY, minX, maxY) <= lineHitTolerance ||
-                    distToSegment(screenX, screenY, minX, maxY, minX, minY) <= lineHitTolerance) {
-                    return { drawing: d, hitType: 'body' };
-                }
+            const minY = Math.min(y1, y2);
+            const maxY = Math.max(y1, y2);
+            if (screenX >= minX && screenX <= maxX + width && screenY >= minY && screenY <= maxY) {
+                return { drawing: d, hitType: 'body' };
             }
-            else if (d.type === 'fibonacci') {
-                if (d.points.length < 2)
-                    continue;
-                const p1 = d.points[0];
-                const p2 = d.points[1];
-                const x1 = timeToScreenX(p1.time, vp, bars);
-                const y1 = vp.yToScreen(p1.price);
-                const x2 = timeToScreenX(p2.time, vp, bars);
-                const y2 = vp.yToScreen(p2.price);
-                if (distToSegment(screenX, screenY, x1, y1, x2, y2) <= lineHitTolerance) {
-                    return { drawing: d, hitType: 'body' };
-                }
-                const minX = Math.min(x1, x2);
-                const maxX = Math.max(x1, x2);
-                const width = Math.max(maxX - minX, 60 * dpr);
-                const priceDiff = p1.price - p2.price;
-                for (const level of FIB_LEVELS) {
-                    const lvlPrice = p2.price + level.ratio * priceDiff;
-                    const lvlY = vp.yToScreen(lvlPrice);
-                    if (distToSegment(screenX, screenY, minX, lvlY, minX + width, lvlY) <= lineHitTolerance) {
-                        return { drawing: d, hitType: 'body' };
-                    }
-                }
-                const minY = Math.min(y1, y2);
-                const maxY = Math.max(y1, y2);
-                if (screenX >= minX && screenX <= maxX + width && screenY >= minY && screenY <= maxY) {
-                    return { drawing: d, hitType: 'body' };
-                }
+            return null;
+        }
+        if (t === 'text') {
+            if (d.points.length < 1)
+                return null;
+            const px = timeToScreenX(d.points[0].time, vp, bars);
+            const py = vp.yToScreen(d.points[0].price);
+            if (Math.hypot(screenX - px, screenY - py) <= Math.max(20 * dpr, 30)) {
+                return { drawing: d, hitType: 'body' };
             }
+            return null;
         }
         return null;
     }
@@ -404,10 +487,13 @@ export class DrawingRenderer {
         for (const drawing of store.drawings) {
             if (!drawing.visible)
                 continue;
-            const isSelected = drawing.id === store.selectedId;
+            const isSelected = store.isSelected(drawing.id);
             switch (drawing.type) {
                 case 'trendline':
                     this.drawTrendline(ctx, vp, bars, drawing, isSelected);
+                    break;
+                case 'ray':
+                    this.drawTrendline(ctx, vp, bars, { ...drawing, style: { ...drawing.style, extend: 'right' } }, isSelected);
                     break;
                 case 'hline':
                     this.drawHLine(ctx, vp, bars, drawing, isSelected);
@@ -415,11 +501,23 @@ export class DrawingRenderer {
                 case 'vline':
                     this.drawVLine(ctx, vp, bars, drawing, isSelected);
                     break;
+                case 'crossline':
+                    this.drawCrossline(ctx, vp, bars, drawing, isSelected);
+                    break;
                 case 'fibonacci':
                     this.drawFibonacci(ctx, vp, bars, drawing, isSelected);
                     break;
                 case 'rectangle':
                     this.drawRectangle(ctx, vp, bars, drawing, isSelected);
+                    break;
+                case 'ellipse':
+                    this.drawEllipse(ctx, vp, bars, drawing, isSelected);
+                    break;
+                case 'text':
+                    this.drawText(ctx, vp, bars, drawing, isSelected);
+                    break;
+                case 'measure':
+                    this.drawMeasure(ctx, vp, bars, drawing, isSelected);
                     break;
             }
         }
@@ -669,10 +767,155 @@ export class DrawingRenderer {
             this.drawHandle(ctx, x2, y1, drawing.style.color, dpr);
         }
     }
+    /** TV-4: cross line — garis penuh horizontal + vertikal melalui satu titik. */
+    drawCrossline(ctx, vp, bars, drawing, isSelected) {
+        if (drawing.points.length < 1)
+            return;
+        const dpr = vp.dpr || 1;
+        const p = drawing.points[0];
+        const px = timeToScreenX(p.time, vp, bars);
+        const py = vp.yToScreen(p.price);
+        ctx.save();
+        ctx.strokeStyle = drawing.style.color;
+        ctx.lineWidth = 1 * dpr;
+        ctx.setLineDash(drawing.style.dash ? drawing.style.dash.map(v => v * dpr) : []);
+        ctx.beginPath();
+        ctx.moveTo(0, py);
+        ctx.lineTo(vp.w, py);
+        ctx.moveTo(px, 0);
+        ctx.lineTo(px, vp.chartH);
+        ctx.stroke();
+        ctx.restore();
+        if (isSelected)
+            this.drawHandle(ctx, px, py, drawing.style.color, dpr);
+    }
+    /** TV-4: ellipse dari 2 titik sudut. */
+    drawEllipse(ctx, vp, bars, drawing, isSelected) {
+        if (drawing.points.length < 2)
+            return;
+        const dpr = vp.dpr || 1;
+        const x1 = timeToScreenX(drawing.points[0].time, vp, bars);
+        const y1 = vp.yToScreen(drawing.points[0].price);
+        const x2 = timeToScreenX(drawing.points[1].time, vp, bars);
+        const y2 = vp.yToScreen(drawing.points[1].price);
+        const cx = (x1 + x2) / 2;
+        const cy = (y1 + y2) / 2;
+        const rx = Math.abs(x2 - x1) / 2;
+        const ry = Math.abs(y2 - y1) / 2;
+        if (rx < 2 || ry < 2)
+            return;
+        ctx.save();
+        ctx.beginPath();
+        ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+        ctx.fillStyle = colorWithAlpha(drawing.style.color, 0.08);
+        ctx.fill();
+        ctx.strokeStyle = drawing.style.color;
+        ctx.lineWidth = drawing.style.width * dpr;
+        ctx.setLineDash(drawing.style.dash ? drawing.style.dash.map(v => v * dpr) : []);
+        ctx.stroke();
+        ctx.restore();
+        if (isSelected) {
+            this.drawHandle(ctx, x1, y1, drawing.style.color, dpr);
+            this.drawHandle(ctx, x2, y2, drawing.style.color, dpr);
+        }
+    }
+    /** TV-4: teks pada satu titik. */
+    drawText(ctx, vp, bars, drawing, isSelected) {
+        if (drawing.points.length < 1)
+            return;
+        const dpr = vp.dpr || 1;
+        const p = drawing.points[0];
+        const px = timeToScreenX(p.time, vp, bars);
+        const py = vp.yToScreen(p.price);
+        const size = Math.round((10 + drawing.style.width * 3) * dpr);
+        ctx.save();
+        ctx.font = `bold ${size}px "Inter","Segoe UI",Roboto,Arial,sans-serif`;
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'top';
+        ctx.fillStyle = drawing.style.color;
+        ctx.fillText(drawing.text ?? 'Teks', px + 4 * dpr, py - size - 4 * dpr);
+        ctx.restore();
+        if (isSelected)
+            this.drawHandle(ctx, px, py, drawing.style.color, dpr);
+    }
+    /** TV-4: measure/ruler — garis + label Δharga, Δ%, Δbar, Δwaktu. */
+    drawMeasure(ctx, vp, bars, drawing, isSelected) {
+        if (drawing.points.length < 2)
+            return;
+        const dpr = vp.dpr || 1;
+        const p1 = drawing.points[0];
+        const p2 = drawing.points[1];
+        const x1 = timeToScreenX(p1.time, vp, bars);
+        const y1 = vp.yToScreen(p1.price);
+        const x2 = timeToScreenX(p2.time, vp, bars);
+        const y2 = vp.yToScreen(p2.price);
+        ctx.save();
+        ctx.strokeStyle = drawing.style.color;
+        ctx.lineWidth = 1.5 * dpr;
+        ctx.setLineDash([]);
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y2);
+        ctx.stroke();
+        ctx.restore();
+        const dPrice = p2.price - p1.price;
+        const dPct = p1.price !== 0 ? (dPrice / p1.price) * 100 : 0;
+        const barSec = bars.len > 1 ? Math.round((bars.t[1] - bars.t[0])) : 60;
+        const dBars = Math.round(Math.abs(p2.time - p1.time) / Math.max(barSec, 1));
+        const label = `${dPrice >= 0 ? '+' : ''}${dPrice.toFixed(2)} (${dPct >= 0 ? '+' : ''}${dPct.toFixed(2)}%) · ${dBars} bar · ${fmtDur(p2.time - p1.time)}`;
+        ctx.save();
+        ctx.font = `bold ${Math.round(10 * dpr)}px "Inter","Segoe UI",Roboto,Arial,sans-serif`;
+        const textW = ctx.measureText(label).width;
+        const bx = (x1 + x2) / 2 - textW / 2 - 6 * dpr;
+        const by = (y1 + y2) / 2 - 18 * dpr;
+        ctx.fillStyle = drawing.style.color;
+        ctx.beginPath();
+        ctx.roundRect ? ctx.roundRect(bx, by, textW + 12 * dpr, 16 * dpr, 3 * dpr) : ctx.rect(bx, by, textW + 12 * dpr, 16 * dpr);
+        ctx.fill();
+        ctx.fillStyle = '#131722';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(label, bx + 6 * dpr, by + 8 * dpr);
+        ctx.restore();
+        if (isSelected) {
+            this.drawHandle(ctx, x1, y1, drawing.style.color, dpr);
+            this.drawHandle(ctx, x2, y2, drawing.style.color, dpr);
+        }
+    }
     drawCreationPreview(ctx, vp, bars, store) {
         if (!store.activeTool || !store.previewPoint)
             return;
         const dpr = vp.dpr || 1;
+        if (store.activeTool === 'crossline') {
+            const px = timeToScreenX(store.previewPoint.time, vp, bars);
+            const py = vp.yToScreen(store.previewPoint.price);
+            ctx.save();
+            ctx.strokeStyle = store.defaultStyle.color;
+            ctx.lineWidth = 1 * dpr;
+            ctx.setLineDash([4 * dpr, 4 * dpr]);
+            ctx.beginPath();
+            ctx.moveTo(0, py);
+            ctx.lineTo(vp.w, py);
+            ctx.moveTo(px, 0);
+            ctx.lineTo(px, vp.chartH);
+            ctx.stroke();
+            ctx.restore();
+            this.drawHandle(ctx, px, py, store.defaultStyle.color, dpr);
+            return;
+        }
+        if (store.activeTool === 'text') {
+            const px = timeToScreenX(store.previewPoint.time, vp, bars);
+            const py = vp.yToScreen(store.previewPoint.price);
+            ctx.save();
+            ctx.font = `bold ${Math.round(13 * dpr)}px "Inter","Segoe UI",Roboto,Arial,sans-serif`;
+            ctx.fillStyle = store.defaultStyle.color;
+            ctx.textAlign = 'left';
+            ctx.textBaseline = 'top';
+            ctx.fillText('Teks', px + 4 * dpr, py - 17 * dpr);
+            ctx.restore();
+            this.drawHandle(ctx, px, py, store.defaultStyle.color, dpr);
+            return;
+        }
         if (store.activeTool === 'hline') {
             const y = vp.yToScreen(store.previewPoint.price);
             ctx.save();
@@ -744,13 +987,20 @@ export class DrawingRenderer {
             ctx.globalAlpha = 0.75;
             switch (store.activeTool) {
                 case 'trendline':
+                case 'ray':
                     this.drawTrendline(ctx, vp, bars, previewDrawing, false);
                     break;
                 case 'rectangle':
                     this.drawRectangle(ctx, vp, bars, previewDrawing, false);
                     break;
+                case 'ellipse':
+                    this.drawEllipse(ctx, vp, bars, previewDrawing, false);
+                    break;
                 case 'fibonacci':
                     this.drawFibonacci(ctx, vp, bars, previewDrawing, false);
+                    break;
+                case 'measure':
+                    this.drawMeasure(ctx, vp, bars, previewDrawing, false);
                     break;
             }
             ctx.restore();

@@ -9,7 +9,7 @@
 import { signal, computed } from '../kernel/signal.js';
 import type { ChartSettingsData } from './settings-schema.js';
 import { DEFAULT_SETTINGS } from './settings-schema.js';
-import type { DrawingType } from '../drawing.js';
+import type { Drawing, DrawingType } from '../drawing.js';
 import type { ChartSource } from '../client.js';
 import type { Viewport } from '../viewport.js';
 
@@ -58,6 +58,10 @@ export const state = {
   showLetters: signal<boolean>(true),
   /** TV-1: Ctrl+Alt+H — sembunyikan semua gambar sekaligus. */
   drawingsHiddenAll: signal<boolean>(false),
+  /** TV-4: mode magnet default — 'off' | 'weak' (snap ke tick) | 'strong' (snap ke OHLC bar). Ctrl saat drag = strong sementara. */
+  magnetMode: signal<'off' | 'weak' | 'strong'>('off'),
+  /** TV-4: clipboard internal untuk Ctrl+C / Ctrl+V objek gambar. */
+  clipboard: signal<Drawing[]>([]),
   settings: signal<ChartSettingsData>({ ...DEFAULT_SETTINGS }),
   // TV-2: mode skala harga (mirror dari Viewport, untuk UI menu & tes)
   priceLog: signal<boolean>(false),

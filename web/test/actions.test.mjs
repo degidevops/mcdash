@@ -4,7 +4,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Viewport } from '../dist/chart/viewport.js';
-import { DrawingStore, createDrawing } from '../dist/chart/drawing.js';
+import { DrawingStore, createDrawing, pointsNeeded, fmtDur, timeToScreenX } from '../dist/chart/drawing.js';
+import { BarBuffer } from '../dist/chart/data.js';
 import { state } from '../dist/chart/state/chart-state.js';
 import { registry, history, registerAllActions, dispatch, beginGroup, endGroup } from '../dist/chart/actions/index.js';
 import { DEFAULT_SETTINGS } from '../dist/chart/state/settings-schema.js';
@@ -322,6 +323,9 @@ function setupFresh() {
   state.activeTool.set(null);
   state.selectedDrawingId.set(null);
   state.drawingsHiddenAll.set(false);
+  state.magnetMode.set('off');
+  state.clipboard.set([]);
+  store.presets = {};
   state.priceLog.set(false);
   state.priceInvert.set(false);
   state.priceLocked.set(false);
@@ -364,4 +368,134 @@ test('TV-3 ui.openPanel & ui.snapshot tidak masuk riwayat', () => {
   dispatch('ui.openPanel', { panel: 'settings' }, { record: false });
   dispatch('ui.snapshot', {}, { record: false });
   assert.equal(history.canUndo(), before);
+});
+
+// --- TV-4: sistem drawing lengkap ---
+
+test('TV-4 pointsNeeded: 1 titik untuk hline/vline/crossline/text, 2 untuk lainnya', () => {
+  assert.equal(pointsNeeded('hline'), 1);
+  assert.equal(pointsNeeded('vline'), 1);
+  assert.equal(pointsNeeded('crossline'), 1);
+  assert.equal(pointsNeeded('text'), 1);
+  assert.equal(pointsNeeded('trendline'), 2);
+  assert.equal(pointsNeeded('ray'), 2);
+  assert.equal(pointsNeeded('ellipse'), 2);
+  assert.equal(pointsNeeded('measure'), 2);
+});
+
+test('TV-4 createDrawing: tipe baru dapat dibuat dengan warna & dash default', () => {
+  const c = createDrawing('crossline', [{ time: 10, price: 100 }]);
+  assert.equal(c.type, 'crossline');
+  assert.deepEqual(c.style.dash, [4, 4]);
+  const t = createDrawing('text', [{ time: 10, price: 100 }]);
+  assert.equal(t.text, 'Teks');
+  const m = createDrawing('measure', [{ time: 0, price: 100 }, { time: 60, price: 101 }]);
+  assert.equal(m.points.length, 2);
+});
+
+test('TV-4 multi-select: drawing.select additive menambah & melepas seleksi', () => {
+  const { store } = setupFresh();
+  dispatch('drawing.add', { drawing: { id: 'a', type: 'hline', points: [{ time: 1, price: 1 }], style: { color: '#fff', width: 1 }, visible: true, locked: false } });
+  dispatch('drawing.add', { drawing: { id: 'b', type: 'hline', points: [{ time: 2, price: 2 }], style: { color: '#fff', width: 1 }, visible: true, locked: false } }, { record: false });
+  dispatch('drawing.select', { id: 'a' }, { record: false });
+  dispatch('drawing.select', { id: 'b', additive: true }, { record: false });
+  assert.deepEqual([...store.selectedIds].sort(), ['a', 'b']);
+  assert.equal(state.selectedDrawingId(), 'a');
+  dispatch('drawing.select', { id: 'b', additive: true }, { record: false });
+  assert.deepEqual(store.selectedIds, ['a']);
+});
+
+test('TV-4 drawing.nudge: geser semua terpilih + undo satu entri', () => {
+  const { store } = setupFresh();
+  dispatch('drawing.add', { drawing: { id: 'a', type: 'hline', points: [{ time: 100, price: 50 }], style: { color: '#fff', width: 1 }, visible: true, locked: false } }, { record: false });
+  dispatch('drawing.add', { drawing: { id: 'b', type: 'trendline', points: [{ time: 100, price: 50 }, { time: 200, price: 60 }], style: { color: '#fff', width: 2 }, visible: true, locked: false } }, { record: false });
+  dispatch('drawing.select', { id: 'a' }, { record: false });
+  dispatch('drawing.select', { id: 'b', additive: true }, { record: false });
+  dispatch('drawing.nudge', { dTime: 60, dPrice: 1 });
+  assert.equal(store.getDrawing('a').points[0].time, 160);
+  assert.equal(store.getDrawing('a').points[0].price, 51);
+  assert.equal(store.getDrawing('b').points[1].time, 260);
+  history.undo();
+  assert.equal(store.getDrawing('a').points[0].time, 100);
+  assert.equal(store.getDrawing('b').points[1].price, 60);
+});
+
+test('TV-4 drawing.removeMany: hapus banyak sekaligus + undo mengembalikan', () => {
+  const { store } = setupFresh();
+  dispatch('drawing.add', { drawing: { id: 'a', type: 'hline', points: [{ time: 1, price: 1 }], style: { color: '#fff', width: 1 }, visible: true, locked: false } }, { record: false });
+  dispatch('drawing.add', { drawing: { id: 'b', type: 'vline', points: [{ time: 2, price: 0 }], style: { color: '#fff', width: 1 }, visible: true, locked: false } }, { record: false });
+  dispatch('drawing.removeMany', { ids: ['a', 'b'] });
+  assert.equal(store.drawings.length, 0);
+  history.undo();
+  assert.equal(store.drawings.length, 2);
+  assert.deepEqual([...store.selectedIds].sort(), ['a', 'b']);
+});
+
+test('TV-4 copy/paste: clipboard terisi & paste membuat objek baru terekam', () => {
+  const { store } = setupFresh();
+  dispatch('drawing.add', { drawing: { id: 'a', type: 'rectangle', points: [{ time: 10, price: 100 }, { time: 20, price: 90 }], style: { color: '#2962FF', width: 1.5 }, visible: true, locked: false } }, { record: false });
+  dispatch('drawing.select', { id: 'a' }, { record: false });
+  dispatch('drawing.copy', {}, { record: false });
+  assert.equal(state.clipboard().length, 1);
+  assert.equal(history.canUndo(), false); // copy tidak terekam
+  dispatch('drawing.paste', {});
+  assert.equal(store.drawings.length, 2);
+  const pasted = store.drawings.find(d => d.id !== 'a');
+  assert.ok(pasted.points[0].time > 10); // offset
+  history.undo();
+  assert.equal(store.drawings.length, 1);
+});
+
+test('TV-4 setMagnet & setToolStyle: tidak terekam, tersimpan di state/preset', () => {
+  const { store, calls } = setupFresh();
+  dispatch('drawing.setMagnet', { mode: 'strong' }, { record: false });
+  assert.equal(state.magnetMode(), 'strong');
+  assert.equal(calls.persistKeys['mcdash.drawing.magnet'], 'strong');
+  dispatch('drawing.setToolStyle', { type: 'trendline', patch: { color: '#FF0000', width: 3 } }, { record: false });
+  assert.equal(store.presets.trendline.color, '#FF0000');
+  assert.equal(store.defaultFor('trendline').color, '#FF0000');
+  assert.equal(store.defaultFor('trendline').width, 3);
+  assert.equal(history.canUndo(), false);
+});
+
+test('TV-4 lockSelected: kunci semua terpilih + undo', () => {
+  const { store } = setupFresh();
+  dispatch('drawing.add', { drawing: { id: 'a', type: 'hline', points: [{ time: 1, price: 1 }], style: { color: '#fff', width: 1 }, visible: true, locked: false } }, { record: false });
+  dispatch('drawing.select', { id: 'a' }, { record: false });
+  dispatch('drawing.lockSelected', { locked: true });
+  assert.equal(store.getDrawing('a').locked, true);
+  history.undo();
+  assert.equal(store.getDrawing('a').locked, false);
+});
+
+test('TV-4 store: hitTest mengenai tipe baru (ray, crossline, ellipse, text, measure)', () => {
+  const { store, vp } = setupFresh();
+  const bars = new BarBuffer();
+  const t0 = 1700000000;
+  for (let i = 0; i < 100; i++) bars.upsert({ t: t0 + i * 60, o: 100 + i, h: 101 + i, l: 99 + i, c: 100.5 + i, v: 10 });
+  vp.setSize(1000, 500, 1);
+  vp.xMin = 0; vp.xMax = 100; vp.fitY(90, 200, 0.05, true);
+  const mk = (id, type, pts) => ({ id, type, points: pts, style: { color: '#fff', width: 1 }, visible: true, locked: false });
+  store.drawings = [
+    mk('r1', 'ray', [{ time: t0, price: 100 }, { time: t0 + 60 * 10, price: 120 }]),
+    mk('c1', 'crossline', [{ time: t0 + 60 * 50, price: 150 }]),
+    mk('e1', 'ellipse', [{ time: t0 + 60 * 20, price: 110 }, { time: t0 + 60 * 40, price: 140 }]),
+    mk('t1', 'text', [{ time: t0 + 60 * 70, price: 160 }]),
+    mk('m1', 'measure', [{ time: t0, price: 100 }, { time: t0 + 60 * 80, price: 180 }]),
+  ];
+  const X = (t) => timeToScreenX(t, vp, bars);
+  const Y = (p) => vp.yToScreen(p);
+  assert.equal(store.hitTest(X(t0 + 60 * 8), Y(116), vp, bars)?.drawing.id, 'r1'); // di garis ray (t+480 → harga 116)
+  assert.equal(store.hitTest(X(t0 + 60 * 50), Y(100), vp, bars)?.drawing.id, 'c1'); // garis vertikal crossline
+  assert.equal(store.hitTest(X(t0 + 60 * 30), Y(115), vp, bars)?.drawing.id, 'e1'); // dalam ellipse, jauh dari measure
+  assert.equal(store.hitTest(X(t0 + 60 * 70), Y(160), vp, bars)?.drawing.id, 't1'); // dekat teks
+  assert.equal(store.hitTest(X(t0 + 60 * 60), Y(160), vp, bars)?.drawing.id, 'm1'); // di garis measure (t+3600 → harga 160)
+});
+
+test('TV-4 fmtDur: format durasi measure', () => {
+  assert.equal(fmtDur(45), '45d');
+  assert.equal(fmtDur(300), '5m');
+  assert.equal(fmtDur(5400), '1j 30m');
+  assert.equal(fmtDur(90000), '25j');
+  assert.equal(fmtDur(86400 * 3), '3hr');
 });

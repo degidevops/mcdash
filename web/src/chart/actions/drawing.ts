@@ -22,13 +22,165 @@ export function registerDrawingActions(reg: ActionRegistry): void {
     },
   });
 
-  reg.register<{ id: string | null }>({
+  reg.register<{ id: string | null; additive?: boolean }>({
     id: 'drawing.select',
     label: 'Pilih objek',
-    run: ({ id }, ctx) => {
-      ctx.api.drawingStore().setSelected(id);
-      ctx.state.selectedDrawingId.set(id);
+    run: ({ id, additive }, ctx) => {
+      const store = ctx.api.drawingStore();
+      if (additive && id) {
+        store.toggleSelected(id); // TV-4: Ctrl+klik = multi-select
+      } else {
+        store.setSelected(id);
+      }
+      ctx.state.selectedDrawingId.set(store.selectedId);
       ctx.api.syncUI();
+    },
+  });
+
+  /** TV-4: hapus banyak objek sekaligus (satu entri undo). */
+  reg.register<{ ids: string[] }>({
+    id: 'drawing.removeMany',
+    label: 'Hapus objek terpilih',
+    run: ({ ids }, ctx) => {
+      const store = ctx.api.drawingStore();
+      const snaps = ids.map(id => {
+        const d = store.getDrawing(id);
+        return d ? { id, snap: structuredClone(d), idx: store.drawings.indexOf(d) } : null;
+      }).filter((x): x is { id: string; snap: Drawing; idx: number } => x !== null);
+      if (snaps.length === 0) return;
+      const beforeSel = ctx.state.selectedDrawingId();
+      const apply = (): void => {
+        for (const s of snaps) store.removeDrawing(s.id);
+        ctx.state.selectedDrawingId.set(store.selectedId);
+        bump(ctx);
+      };
+      const revert = (): void => {
+        for (const s of snaps) {
+          if (!store.drawings.some(d => d.id === s.id)) {
+            store.drawings.splice(Math.min(s.idx, store.drawings.length), 0, structuredClone(s.snap));
+          }
+        }
+        store.setSelectedIds(snaps.map(s => s.id));
+        ctx.state.selectedDrawingId.set(beforeSel);
+        bump(ctx);
+      };
+      apply();
+      return { undo: revert, redo: apply };
+    },
+  });
+
+  /** TV-4: geser semua objek terpilih (panah keyboard) — satu entri undo per tekan. */
+  reg.register<{ dTime: number; dPrice: number }>({
+    id: 'drawing.nudge',
+    label: 'Geser objek terpilih',
+    run: ({ dTime, dPrice }, ctx) => {
+      const store = ctx.api.drawingStore();
+      const ids = [...store.selectedIds];
+      if (ids.length === 0 || (dTime === 0 && dPrice === 0)) return;
+      const before = ids.map(id => structuredClone(store.getDrawing(id)!));
+      const apply = (): void => {
+        for (const id of ids) {
+          const d = store.getDrawing(id);
+          if (!d) continue;
+          for (const p of d.points) { p.time += dTime; p.price += dPrice; }
+        }
+        bump(ctx);
+      };
+      const revert = (): void => {
+        ids.forEach((id, i) => {
+          const d = store.getDrawing(id);
+          if (d && before[i]) Object.assign(d, structuredClone(before[i]));
+        });
+        bump(ctx);
+      };
+      apply();
+      return { undo: revert, redo: apply };
+    },
+  });
+
+  /** TV-4: Ctrl+C — salin objek terpilih ke clipboard internal (tidak terekam). */
+  reg.register<{}>({
+    id: 'drawing.copy',
+    label: 'Salin objek terpilih',
+    run: (_args, ctx) => {
+      const store = ctx.api.drawingStore();
+      ctx.state.clipboard.set(store.selectedIds.map(id => structuredClone(store.getDrawing(id)!)).filter(Boolean));
+    },
+  });
+
+  /** TV-4: Ctrl+V — tempel clipboard sebagai objek baru (terekam). */
+  reg.register<{}>({
+    id: 'drawing.paste',
+    label: 'Tempel objek',
+    run: (_args, ctx) => {
+      const store = ctx.api.drawingStore();
+      const clips = ctx.state.clipboard();
+      if (clips.length === 0) return;
+      const clones: Drawing[] = clips.map(src => {
+        const c: Drawing = structuredClone(src);
+        c.id = `${src.type}-${Date.now().toString(36)}-${Math.floor(Math.random() * 1e6).toString(36)}`;
+        for (const p of c.points) { p.time += 3; p.price *= 1.002; }
+        return c;
+      });
+      const beforeSel = ctx.state.selectedDrawingId();
+      const apply = (): void => {
+        for (const c of clones) store.addDrawing(c);
+        store.setSelectedIds(clones.map(c => c.id));
+        ctx.state.selectedDrawingId.set(store.selectedId);
+        bump(ctx);
+      };
+      const revert = (): void => {
+        for (const c of clones) store.removeDrawing(c.id);
+        store.setSelected(beforeSel);
+        ctx.state.selectedDrawingId.set(beforeSel);
+        bump(ctx);
+      };
+      apply();
+      return { undo: revert, redo: apply };
+    },
+  });
+
+  /** TV-4: mode magnet default (off/weak/strong) — tidak terekam. */
+  reg.register<{ mode: 'off' | 'weak' | 'strong' }>({
+    id: 'drawing.setMagnet',
+    label: 'Mode magnet',
+    run: ({ mode }, ctx) => {
+      ctx.state.magnetMode.set(mode);
+      ctx.api.persistKey('mcdash.drawing.magnet', mode);
+      ctx.api.syncUI();
+    },
+  });
+
+  /** TV-4: simpan gaya objek sebagai preset default tool-nya (localStorage, tidak terekam). */
+  reg.register<{ type: DrawingType; patch: Partial<import('../drawing.js').DrawingStyle> }>({
+    id: 'drawing.setToolStyle',
+    label: 'Jadikan gaya default tool',
+    run: ({ type, patch }, ctx) => {
+      const store = ctx.api.drawingStore();
+      store.presets[type] = { ...store.presets[type], ...patch };
+      store.savePresets();
+    },
+  });
+
+  /** TV-4: kunci/buka kunci semua objek terpilih. */
+  reg.register<{ locked: boolean }>({
+    id: 'drawing.lockSelected',
+    label: 'Kunci objek terpilih',
+    run: ({ locked }, ctx) => {
+      const store = ctx.api.drawingStore();
+      const ids = [...store.selectedIds];
+      const before = ids.map(id => ({ id, locked: store.getDrawing(id)?.locked ?? false }));
+      if (ids.length === 0) return;
+      const apply = (): void => {
+        for (const id of ids) { const d = store.getDrawing(id); if (d) d.locked = locked; }
+        bump(ctx);
+      };
+      const revert = (): void => {
+        for (const b of before) { const d = store.getDrawing(b.id); if (d) d.locked = b.locked; }
+        bump(ctx);
+      };
+      apply();
+      return { undo: revert, redo: apply };
     },
   });
 

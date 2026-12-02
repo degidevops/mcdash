@@ -76,6 +76,14 @@ a.tb-ic{text-decoration:none}
 .dt-btn.on{color:#fff;background:var(--hover);border-color:var(--bd2)}
 .dt-btn svg{pointer-events:none}
 .dt-sep{width:26px;height:1px;background:var(--bd);margin:4px 0}
+.dt-magnet{background:var(--panel);color:var(--tx);border:1px solid var(--bd);border-radius:4px;font:600 10px var(--mono);padding:3px 2px;cursor:pointer;align-self:center}
+.obj-coords{display:flex;flex-direction:column;gap:4px;max-height:130px;overflow:auto}
+.obj-coord{display:flex;gap:4px;align-items:center}
+.obj-coord label{font:600 9px var(--mono);color:var(--mu);width:14px}
+.obj-coord input{flex:1;min-width:0;background:var(--bg);border:1px solid var(--bd);border-radius:3px;color:var(--tx);font:500 10px var(--mono);padding:3px 4px}
+.obj-coord input:focus{outline:none;border-color:var(--accent)}
+.cfg-input{width:100%;background:var(--bg);border:1px solid var(--bd);border-radius:4px;color:var(--tx);font:500 11px var(--mono);padding:5px 6px}
+.cfg-input:focus{outline:none;border-color:var(--accent)}
 /* grup flyout: tombol utama + caret pembuka popover */
 .dt-grp{position:relative;display:flex;flex-direction:column;align-items:center}
 .dt-main-row{display:flex;align-items:center}
@@ -338,16 +346,41 @@ a.tb-ic{text-decoration:none}
           </div>
           <div class="dt-fly">
             <button class="dt-btn" data-tool="trendline" title="Trend line (Alt+T)">Trend line <kbd>Alt+T</kbd></button>
+            <button class="dt-btn" data-tool="ray" title="Ray / garis tak berujung (Alt+Y)">Ray <kbd>Alt+Y</kbd></button>
             <button class="dt-btn" data-tool="hline" title="Horizontal line (Alt+H)">Horizontal <kbd>Alt+H</kbd></button>
             <button class="dt-btn" data-tool="vline" title="Vertical line (Alt+V)">Vertical <kbd>Alt+V</kbd></button>
+            <button class="dt-btn" data-tool="crossline" title="Cross line — garis silang (Alt+C)">Cross line <kbd>Alt+C</kbd></button>
           </div>
         </div>
         <button class="dt-btn" data-tool="fibonacci" title="Fibonacci Retracement (Alt+F)">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="4" x2="21" y2="4"/><line x1="3" y1="9" x2="21" y2="9" stroke-dasharray="2 2"/><line x1="3" y1="15" x2="21" y2="15" stroke-dasharray="2 2"/><line x1="3" y1="20" x2="21" y2="20"/></svg>
         </button>
-        <button class="dt-btn" data-tool="rectangle" title="Rectangle (Alt+Shift+R)">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="1"/></svg>
+        <div class="dt-grp" data-grp="shapes">
+          <div class="dt-main-row">
+            <button class="dt-btn dt-main" data-tool="rectangle" title="Bentuk (Alt+Shift+R) — klik caret untuk opsi bentuk lain">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="1"/></svg>
+            </button>
+            <button class="dt-caret" title="Opsi bentuk lainnya">
+              <svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M6 9l6 6 6-6"/></svg>
+            </button>
+          </div>
+          <div class="dt-fly">
+            <button class="dt-btn" data-tool="rectangle" title="Rectangle (Alt+Shift+R)">Rectangle <kbd>Alt+Shift+R</kbd></button>
+            <button class="dt-btn" data-tool="ellipse" title="Ellipse (Alt+E)">Ellipse <kbd>Alt+E</kbd></button>
+          </div>
+        </div>
+        <button class="dt-btn" data-tool="text" title="Teks / label (Alt+X)">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M12 6v14"/></svg>
         </button>
+        <button class="dt-btn" data-tool="measure" title="Ukur — Δharga/bar/waktu (Alt+M)">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 17L17 3l4 4L7 21z"/><path d="M8 12l2 2M11 9l2 2M14 6l2 2"/></svg>
+        </button>
+        <div class="dt-sep"></div>
+        <select class="dt-magnet" id="magnetSel" title="Mode magnet: snap titik ke grid/harga saat drag (Ctrl saat drag = strong sementara)">
+          <option value="off">🧲 Off</option>
+          <option value="weak">🧲 Weak</option>
+          <option value="strong">🧲 Strong</option>
+        </select>
         <div class="dt-sep"></div>
         <button class="dt-btn" id="btnDrawColor" title="Ganti Warna Gambar (Biru, Merah, Emas, Cyan, Hijau)">
           <span class="dt-color-dot" id="dtColorDot"></span>
@@ -415,7 +448,15 @@ a.tb-ic{text-decoration:none}
       </div>
     </div>
     <div class="cfg-sep"></div>
+    <div id="objTextBlock" style="display:none">
+      <div class="cfg-cap">TEKS</div>
+      <input type="text" id="objText" class="cfg-input" maxlength="80" placeholder="Isi teks…">
+    </div>
+    <div class="cfg-cap">KOORDINAT</div>
+    <div id="objCoords" class="obj-coords"></div>
+    <div class="cfg-sep"></div>
     <label class="cfg-check"><input type="checkbox" id="objLock"> <span>Kunci (tak bisa digeser)</span></label>
+    <button class="cfg-btn" id="objAsDefault" title="Simpan gaya objek ini sebagai default untuk tool-nya">Jadikan Default Tool</button>
     <button class="cfg-btn cfg-danger" id="objDelete">Hapus Objek</button>
   </div>
 
@@ -458,8 +499,16 @@ a.tb-ic{text-decoration:none}
     <table>
       <tr><td><kbd>1</kbd> .. <kbd>6</kbd></td><td>Ganti Timeframe (1m, 5m, 15m, 1H, 4H, D)</td></tr>
       <tr><td><kbd>V</kbd> / <kbd>Esc</kbd></td><td>Mode Kursor / Batalkan Gambar / Tutup Popover</td></tr>
-      <tr><td><kbd>Alt</kbd>+<kbd>T</kbd> / <kbd>H</kbd> / <kbd>V</kbd> / <kbd>F</kbd></td><td>Trendline / Horizontal / Vertical / Fibonacci</td></tr>
-      <tr><td><kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd></td><td>Rectangle (Kotak)</td></tr>
+      <tr><td><kbd>Alt</kbd>+<kbd>T</kbd> / <kbd>Y</kbd> / <kbd>H</kbd> / <kbd>V</kbd> / <kbd>C</kbd> / <kbd>F</kbd></td><td>Trendline / Ray / Horizontal / Vertical / Cross line / Fibonacci</td></tr>
+      <tr><td><kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd> / <kbd>Alt</kbd>+<kbd>E</kbd></td><td>Rectangle / Ellipse</td></tr>
+      <tr><td><kbd>Alt</kbd>+<kbd>X</kbd> / <kbd>Alt</kbd>+<kbd>M</kbd></td><td>Teks / Ukur (measure)</td></tr>
+      <tr><td><kbd>Ctrl</kbd>+klik objek</td><td>Multi-select (tambah ke pilihan)</td></tr>
+      <tr><td><kbd>Ctrl</kbd>+drag objek</td><td>Clone lalu geser hasil clone</td></tr>
+      <tr><td><kbd>Ctrl</kbd>+<kbd>C</kbd> / <kbd>Ctrl</kbd>+<kbd>V</kbd></td><td>Salin / tempel objek terpilih</td></tr>
+      <tr><td><kbd>Ctrl</kbd> saat drag titik</td><td>Magnet strong sementara (snap ke OHLC)</td></tr>
+      <tr><td><kbd>Shift</kbd> saat drag titik garis</td><td>Constrain 45° / horizontal</td></tr>
+      <tr><td>Panah <kbd>&larr;&uarr;&rarr;&darr;</kbd> saat ada seleksi</td><td>Geser objek terpilih (<kbd>Shift</kbd> = 10x)</td></tr>
+      <tr><td>Dbl-click objek</td><td>Buka panel properti (gaya + koordinat)</td></tr>
       <tr><td><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>H</kbd></td><td>Sembunyikan / tampilkan semua gambar</td></tr>
       <tr><td><kbd>Del</kbd> / <kbd>Backspace</kbd></td><td>Hapus Gambar yang Dipilih</td></tr>
       <tr><td><kbd>P</kbd></td><td>Ganti Profil TPO (S / D / M / W / OFF)</td></tr>

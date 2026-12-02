@@ -8,7 +8,7 @@ import { GridRenderer } from './grid.js';
 import { AxisRenderer } from './axis.js';
 import { CrosshairRenderer } from './crosshair.js';
 import { TpoRenderer } from './tpo.js';
-import { DrawingStore, DrawingRenderer, createDrawing, screenXToTime, timeToScreenX, } from './drawing.js';
+import { DrawingStore, DrawingRenderer, createDrawing, pointsNeeded, screenXToTime, timeToScreenX, } from './drawing.js';
 import { ContextMenu } from './ctxmenu.js';
 import { PanZoom } from './panzoom.js';
 import { ChartClient } from './client.js';
@@ -96,6 +96,11 @@ export class ChartApp {
     objExtendEl = null;
     objLockEl = null;
     objDeleteEl = null;
+    // TV-4: koordinat & teks di panel objek
+    objTextBlockEl = null;
+    objTextEl = null;
+    objCoordsEl = null;
+    objAsDefaultEl = null;
     SWATCH_COLORS = ['#26A69A', '#EF5350', '#2962FF', '#FFD700', '#00BCD4', '#AB47BC', '#FFFFFF'];
     btnExportEl;
     btnShortcutsEl;
@@ -234,6 +239,10 @@ export class ChartApp {
         this.objExtendEl = document.getElementById('objExtend');
         this.objLockEl = document.getElementById('objLock');
         this.objDeleteEl = document.getElementById('objDelete');
+        this.objTextBlockEl = document.getElementById('objTextBlock');
+        this.objTextEl = document.getElementById('objText');
+        this.objCoordsEl = document.getElementById('objCoords');
+        this.objAsDefaultEl = document.getElementById('objAsDefault');
         this.btnExportEl = document.getElementById('btnExport');
         this.btnShortcutsEl = document.getElementById('btnShortcuts');
         this.shortcutsModalEl = document.getElementById('shortcutsModal');
@@ -256,6 +265,14 @@ export class ChartApp {
         this.btLiveEl = document.getElementById('btLive');
         // Drawing storage & interaction
         this.drawingStore.loadFromStorage(this.symbol);
+        // TV-4: preset gaya per tool + mode magnet tersimpan
+        this.drawingStore.loadPresets();
+        try {
+            const m = localStorage.getItem('mcdash.drawing.magnet');
+            if (m === 'weak' || m === 'strong' || m === 'off')
+                state.magnetMode.set(m);
+        }
+        catch { /* abaikan */ }
         this.bindDrawingUI();
         this.bindDrawingMouse();
         this.bindDrawingTouch();
@@ -1073,6 +1090,17 @@ export class ChartApp {
                     history.redo();
                     return;
                 }
+                // TV-4: Ctrl+C / Ctrl+V — salin & tempel objek gambar terpilih
+                if (k === 'c') {
+                    e.preventDefault();
+                    dispatch('drawing.copy', {}, { record: false });
+                    return;
+                }
+                if (k === 'v') {
+                    e.preventDefault();
+                    dispatch('drawing.paste', {});
+                    return;
+                }
                 // TV-1: Ctrl+Alt+H = sembunyi/tampilkan semua gambar; Ctrl+Arrow = zoom / geser cepat
                 if (e.ctrlKey && e.altKey && k === 'h') {
                     e.preventDefault();
@@ -1116,11 +1144,36 @@ export class ChartApp {
                     this.setTool('vline');
                     return;
                 }
+                if (k === 'c') {
+                    e.preventDefault();
+                    this.setTool('crossline');
+                    return;
+                } // TV-4
+                if (k === 'y') {
+                    e.preventDefault();
+                    this.setTool('ray');
+                    return;
+                } // TV-4
                 if (k === 'f') {
                     e.preventDefault();
                     this.setTool('fibonacci');
                     return;
                 }
+                if (k === 'e') {
+                    e.preventDefault();
+                    this.setTool('ellipse');
+                    return;
+                } // TV-4
+                if (k === 'x') {
+                    e.preventDefault();
+                    this.setTool('text');
+                    return;
+                } // TV-4
+                if (k === 'm') {
+                    e.preventDefault();
+                    this.setTool('measure');
+                    return;
+                } // TV-4
                 if (k === 's') {
                     e.preventDefault();
                     void this.exportPNG();
@@ -1189,12 +1242,32 @@ export class ChartApp {
                     dispatch('view.zoom', { factor: 1.15, anchorPx: this.vp.w / 2, followOff: true });
                     break;
                 case 'ArrowLeft':
-                    // TV-2: pan per-bar (1 bar ke masa lalu)
-                    dispatch('view.panBars', { bars: -1, followOff: true });
-                    break;
                 case 'ArrowRight':
-                    dispatch('view.panBars', { bars: 1, followOff: true });
+                case 'ArrowUp':
+                case 'ArrowDown': {
+                    // TV-4: jika ada objek terpilih, panah = geser objek (Shift = 10x); jika tidak, pan viewport
+                    const sel = this.drawingStore.selectedIds;
+                    if (sel.length > 0) {
+                        const mult = e.shiftKey ? 10 : 1;
+                        const barSec = this.bars.len > 1 ? Math.max(1, Math.round(this.bars.t[1] - this.bars.t[0])) : 60;
+                        const dPrice = this.tickSize * mult;
+                        if (e.key === 'ArrowLeft')
+                            dispatch('drawing.nudge', { dTime: -barSec * mult, dPrice: 0 });
+                        else if (e.key === 'ArrowRight')
+                            dispatch('drawing.nudge', { dTime: barSec * mult, dPrice: 0 });
+                        else if (e.key === 'ArrowUp')
+                            dispatch('drawing.nudge', { dTime: 0, dPrice: dPrice });
+                        else
+                            dispatch('drawing.nudge', { dTime: 0, dPrice: -dPrice });
+                        e.preventDefault();
+                        break;
+                    }
+                    if (e.key === 'ArrowUp' || e.key === 'ArrowDown')
+                        break; // tanpa seleksi: jatuh ke default browser? tidak — biarkan zoomYCenter
+                    // TV-2: pan per-bar (1 bar ke masa lalu)
+                    dispatch('view.panBars', { bars: e.key === 'ArrowLeft' ? -1 : 1, followOff: true });
                     break;
+                }
                 case 'p':
                 case 'P':
                     dispatch('chart.toggleTpoProfile', {}, { record: false });
@@ -1231,14 +1304,14 @@ export class ChartApp {
                     else if (this.drawingStore.activeTool || this.drawingStore.pendingPoints.length > 0) {
                         this.setTool(null);
                     }
-                    else if (this.drawingStore.selectedId) {
+                    else if (this.drawingStore.selectedIds.length > 0) {
                         dispatch('drawing.select', { id: null }, { record: false });
                     }
                     break;
                 case 'Delete':
                 case 'Backspace':
-                    if (this.drawingStore.selectedId) {
-                        dispatch('drawing.remove', { id: this.drawingStore.selectedId });
+                    if (this.drawingStore.selectedIds.length > 0) {
+                        dispatch('drawing.removeMany', { ids: [...this.drawingStore.selectedIds] });
                     }
                     break;
             }
@@ -1284,8 +1357,8 @@ export class ChartApp {
         }
         if (this.btnDeleteSelectedEl) {
             this.btnDeleteSelectedEl.addEventListener('click', () => {
-                if (this.drawingStore.selectedId) {
-                    dispatch('drawing.remove', { id: this.drawingStore.selectedId });
+                if (this.drawingStore.selectedIds.length > 0) {
+                    dispatch('drawing.removeMany', { ids: [...this.drawingStore.selectedIds] });
                 }
             });
         }
@@ -1300,11 +1373,34 @@ export class ChartApp {
                 this.setTool(null);
             });
         }
+        // TV-4: dropdown mode magnet (off/weak/strong)
+        const magnetSel = document.getElementById('magnetSel');
+        if (magnetSel) {
+            magnetSel.value = state.magnetMode();
+            magnetSel.addEventListener('change', () => {
+                dispatch('drawing.setMagnet', { mode: magnetSel.value }, { record: false });
+            });
+        }
+        // TV-4: klik dua kali objek = buka dialog properti
+        this.chartMainEl.addEventListener('dblclick', (e) => {
+            if (this.drawingStore.activeTool)
+                return;
+            const rect = this.chartMainEl.getBoundingClientRect();
+            const dpr = window.devicePixelRatio || 1;
+            const hit = this.drawingStore.hitTest((e.clientX - rect.left) * dpr, (e.clientY - rect.top) * dpr, this.vp, this.bars);
+            if (hit) {
+                e.stopPropagation();
+                dispatch('ui.openPanel', { panel: 'object', id: hit.drawing.id }, { record: false });
+            }
+        });
         this.updateDrawingSelectionUI();
     }
     setTool(tool) {
         this.drawingStore.cancelPending(); // batalkan pending point (state transient gesture)
         dispatch('drawing.setTool', { tool }, { record: false });
+        // TV-4: style aktif mengikuti preset tool yang dipilih
+        if (tool)
+            this.drawingStore.defaultStyle = { ...this.drawingStore.defaultFor(tool) };
     }
     updateToolbarUI() {
         const active = this.drawingStore.activeTool;
@@ -1495,6 +1591,71 @@ export class ChartApp {
             }
         });
     }
+    /** TV-4: mulai gesture drag objek (dipakai klik biasa & hasil clone Ctrl+drag). */
+    startDrag(d, screenX, screenY, hitType, pointIndex) {
+        const startPointsScreen = d.points.map(pt => ({
+            x: timeToScreenX(pt.time, this.vp, this.bars),
+            y: d.type === 'vline' ? this.vp.chartH / 2 : this.vp.yToScreen(pt.price),
+        }));
+        this.draggingDrawing = {
+            drawingId: d.id,
+            hitType,
+            pointIndex,
+            startScreenX: screenX,
+            startScreenY: screenY,
+            startPointsScreen,
+            moved: false,
+        };
+        this.chartMainEl.style.cursor = 'grabbing';
+        this.markDirty();
+    }
+    /** TV-4: magnet — snap harga ke tick (weak) atau ke OHLC bar terdekat (strong). */
+    snapPrice(price, time, mode) {
+        if (mode === 'weak') {
+            const t = this.tickSize || 0.01;
+            return Math.round(price / t) * t;
+        }
+        // strong: cari bar terdekat, lalu harga OHLC terdekat
+        const bars = this.bars;
+        if (bars.len === 0)
+            return price;
+        let best = 0;
+        let bestDt = Infinity;
+        for (let i = 0; i < bars.len; i++) {
+            const dt = Math.abs(bars.t[i] - time);
+            if (dt < bestDt) {
+                bestDt = dt;
+                best = i;
+            }
+        }
+        const cands = [bars.o[best], bars.h[best], bars.l[best], bars.c[best]];
+        let bestP = cands[0];
+        for (const c of cands) {
+            if (Math.abs(c - price) < Math.abs(bestP - price))
+                bestP = c;
+        }
+        return bestP;
+    }
+    /** TV-4: constrain Shift+drag — paksa horizontal atau 45° untuk garis (trendline/ray). */
+    constrainPoint(d, pIdx, time, price, shiftKey, screenX, screenY) {
+        if (!shiftKey || pIdx !== 1 || (d.type !== 'trendline' && d.type !== 'ray') || d.points.length < 2)
+            return;
+        const p0 = d.points[0];
+        const x0 = timeToScreenX(p0.time, this.vp, this.bars);
+        const y0 = this.vp.yToScreen(p0.price);
+        const dx = screenX - x0;
+        const dy = screenY - y0;
+        const dpr = window.devicePixelRatio || 1;
+        let targetY;
+        if (Math.abs(dy) < 8 * dpr) {
+            targetY = y0; // horizontal murni
+        }
+        else {
+            targetY = y0 + Math.sign(dy) * Math.abs(dx); // 45°
+        }
+        d.points[1].price = this.vp.screenToY(targetY);
+        d.points[1].time = time;
+    }
     bindDrawingMouse() {
         this.chartMainEl.addEventListener('mousedown', (e) => {
             if (e.button !== 0)
@@ -1516,28 +1677,29 @@ export class ChartApp {
             const hit = this.drawingStore.hitTest(screenX, screenY, this.vp, this.bars);
             if (hit) {
                 e.stopPropagation();
+                // TV-4: Ctrl+klik = multi-select (tambah ke seleksi); Ctrl+drag body = clone lalu drag hasil clone
+                if (e.ctrlKey || e.metaKey) {
+                    if (hit.hitType === 'body' && !e.shiftKey) {
+                        dispatch('drawing.clone', { id: hit.drawing.id });
+                        const cloneId = state.selectedDrawingId();
+                        if (cloneId) {
+                            const cd = this.drawingStore.getDrawing(cloneId);
+                            beginGroup('drag', 'Pindah clone');
+                            this.dragBefore = structuredClone(cd);
+                            this.startDrag(cd, screenX, screenY, hit.hitType, hit.pointIndex);
+                            return;
+                        }
+                    }
+                    dispatch('drawing.select', { id: hit.drawing.id, additive: true }, { record: false });
+                    return;
+                }
                 dispatch('drawing.select', { id: hit.drawing.id }, { record: false });
                 beginGroup('drag', 'Pindah objek');
                 this.dragBefore = structuredClone(hit.drawing);
-                const d = hit.drawing;
-                const startPointsScreen = d.points.map(pt => ({
-                    x: timeToScreenX(pt.time, this.vp, this.bars),
-                    y: d.type === 'vline' ? this.vp.chartH / 2 : this.vp.yToScreen(pt.price),
-                }));
-                this.draggingDrawing = {
-                    drawingId: d.id,
-                    hitType: hit.hitType,
-                    pointIndex: hit.pointIndex,
-                    startScreenX: screenX,
-                    startScreenY: screenY,
-                    startPointsScreen,
-                    moved: false,
-                };
-                this.chartMainEl.style.cursor = 'grabbing';
-                this.markDirty();
+                this.startDrag(hit.drawing, screenX, screenY, hit.hitType, hit.pointIndex);
                 return;
             }
-            if (this.drawingStore.selectedId) {
+            if (this.drawingStore.selectedIds.length > 0) {
                 dispatch('drawing.select', { id: null }, { record: false });
             }
         }, true);
@@ -1565,6 +1727,14 @@ export class ChartApp {
                             if (d.type !== 'vline') {
                                 d.points[i].price = this.vp.screenToY(newY);
                             }
+                        }
+                        // TV-4: magnet saat geser seluruh objek (Ctrl = strong sementara)
+                        const magnetBody = (e.ctrlKey || e.metaKey) ? 'strong' : state.magnetMode();
+                        if (magnetBody !== 'off' && d.type !== 'vline' && d.points.length > 0) {
+                            const p0 = d.points[0];
+                            const delta = this.snapPrice(p0.price, p0.time, magnetBody) - p0.price;
+                            for (const p of d.points)
+                                p.price += delta;
                         }
                         this.draggingDrawing.moved = true;
                         this.chartMainEl.style.cursor = 'grabbing';
@@ -1602,6 +1772,18 @@ export class ChartApp {
                                     d.points[pIdx].price = this.vp.screenToY(newY);
                                 }
                             }
+                        }
+                        // TV-4: magnet titik (Ctrl = strong) + Shift = constrain 45°/horizontal untuk garis
+                        const magnet = (e.ctrlKey || e.metaKey) ? 'strong' : state.magnetMode();
+                        if (magnet !== 'off' && d.type !== 'vline') {
+                            const idxSet = d.type === 'rectangle' && pIdx >= 2 ? [0, 1] : [pIdx];
+                            for (const i of idxSet) {
+                                if (d.points[i])
+                                    d.points[i].price = this.snapPrice(d.points[i].price, d.points[i].time, magnet);
+                            }
+                        }
+                        if (d.type !== 'rectangle') {
+                            this.constrainPoint(d, pIdx, screenXToTime(screenX, this.vp, this.bars), this.vp.screenToY(screenY), e.shiftKey, screenX, screenY);
                         }
                         this.draggingDrawing.moved = true;
                         this.chartMainEl.style.cursor = 'crosshair';
@@ -1768,16 +1950,28 @@ export class ChartApp {
                                 }
                             }
                         }
+                        // TV-4: magnet titik saat touch (mode permanen; Ctrl tidak tersedia di touch)
+                        const magnetT = state.magnetMode();
+                        if (magnetT !== 'off' && d.type !== 'vline') {
+                            const idxSet = d.type === 'rectangle' && pIdx >= 2 ? [0, 1] : [pIdx];
+                            for (const i of idxSet) {
+                                if (d.points[i])
+                                    d.points[i].price = this.snapPrice(d.points[i].price, d.points[i].time, magnetT);
+                            }
+                        }
                         this.draggingDrawing.moved = true;
                         this.markDirty();
                     }
                 }
                 return;
             }
-            if (this.drawingStore.activeTool && this.drawingStore.pendingPoints.length === 1) {
-                e.preventDefault();
-                this.drawingStore.previewPoint = { time, price };
-                this.markDirty();
+            if (this.drawingStore.activeTool) {
+                if (screenX >= 0 && screenX <= rect.width * dpr && screenY >= 0 && screenY <= rect.height * dpr && screenY <= this.vp.chartH) {
+                    e.preventDefault();
+                    this.drawingStore.previewPoint = { time, price };
+                    this.markDirty();
+                }
+                return;
             }
         }, { passive: false });
         this.chartMainEl.addEventListener('touchend', (e) => {
@@ -1812,23 +2006,9 @@ export class ChartApp {
         const tool = this.drawingStore.activeTool;
         if (!tool)
             return;
-        if (tool === 'hline') {
-            const drawing = createDrawing('hline', [{ time, price }], {
-                color: this.drawingStore.defaultStyle.color,
-                width: 1.5,
-                dash: [4, 4],
-            });
-            this.drawingStore.cancelPending();
-            dispatch('drawing.add', { drawing });
-            this.setTool(null);
-            return;
-        }
-        if (tool === 'vline') {
-            const drawing = createDrawing('vline', [{ time, price }], {
-                color: this.drawingStore.defaultStyle.color,
-                width: 1.5,
-                dash: [4, 4],
-            });
+        // TV-4: tool 1 titik (hline/vline/crossline/text) langsung selesai saat klik pertama
+        if (pointsNeeded(tool) === 1) {
+            const drawing = createDrawing(tool, [{ time, price }], { ...this.drawingStore.defaultFor(tool) });
             this.drawingStore.cancelPending();
             dispatch('drawing.add', { drawing });
             this.setTool(null);
@@ -1849,16 +2029,9 @@ export class ChartApp {
             return;
         const p1 = this.drawingStore.pendingPoints[0];
         const p2 = { time, price };
-        let style = { color: this.drawingStore.defaultStyle.color, width: 2 };
-        if (tool === 'fibonacci') {
-            style = { color: this.drawingStore.defaultStyle.color, width: 1 };
-        }
-        else if (tool === 'rectangle') {
-            style = { color: this.drawingStore.defaultStyle.color, width: 1.5 };
-        }
-        else if (tool === 'trendline') {
-            style = { color: this.drawingStore.defaultStyle.color, width: 2 };
-        }
+        // TV-4: gaya default per tool (preset tersimpan) — fib lebih tipis
+        const base = this.drawingStore.defaultFor(tool);
+        const style = { ...base, width: tool === 'fibonacci' ? Math.min(base.width, 1) : base.width };
         const drawing = createDrawing(tool, [p1, p2], style);
         this.drawingStore.cancelPending();
         dispatch('drawing.add', { drawing });
@@ -2329,15 +2502,16 @@ export class ChartApp {
                 ? `✏️ ${toolTitle}: Sentuh / Klik titik 1 • Esc batal`
                 : `✏️ Tarik ke titik 2 untuk menyelesaikan ${toolTitle}`;
         }
-        else if (this.drawingStore.selectedId) {
-            el.textContent = `📌 1 gambar dipilih • Del untuk hapus`;
+        else if (this.drawingStore.selectedIds.length > 0) {
+            const n = this.drawingStore.selectedIds.length;
+            el.textContent = `📌 ${n} gambar dipilih • Del untuk hapus`;
         }
         else {
             el.textContent = '';
         }
     }
     updateDrawingSelectionUI() {
-        const selected = this.drawingStore.selectedId ? this.drawingStore.getDrawing(this.drawingStore.selectedId) : null;
+        const selected = this.selDrawing() ?? null;
         if (this.btnDeleteSelectedEl) {
             this.btnDeleteSelectedEl.disabled = !selected;
             this.btnDeleteSelectedEl.style.opacity = selected ? '1' : '0.3';
@@ -2354,6 +2528,10 @@ export class ChartApp {
     /** Objek drawing yang sedang dipilih (bila ada). */
     selDrawing() {
         return this.drawingStore.selectedId ? this.drawingStore.getDrawing(this.drawingStore.selectedId) : undefined;
+    }
+    /** TV-4: semua objek terpilih. */
+    selDrawings() {
+        return this.drawingStore.selectedIds.map(id => this.drawingStore.getDrawing(id)).filter((d) => !!d);
     }
     /** Terapkan mutasi style ke objek terpilih: simpan + render ulang + sinkron panel. */
     applyObjStyle(mut) {
@@ -2398,6 +2576,69 @@ export class ChartApp {
         if (this.objDeleteEl) {
             this.objDeleteEl.addEventListener('click', () => this.deleteSelectedDrawing());
         }
+        // TV-4: edit teks objek
+        if (this.objTextEl) {
+            this.objTextEl.addEventListener('change', () => {
+                const d = this.selDrawing();
+                if (!d || d.type !== 'text')
+                    return;
+                const val = this.objTextEl.value;
+                dispatch('drawing.mutate', { id: d.id, apply: (dd) => { dd.text = val; } });
+            });
+        }
+        // TV-4: simpan gaya objek sebagai preset default tool-nya
+        if (this.objAsDefaultEl) {
+            this.objAsDefaultEl.addEventListener('click', () => {
+                const d = this.selDrawing();
+                if (!d)
+                    return;
+                dispatch('drawing.setToolStyle', {
+                    type: d.type,
+                    patch: { color: d.style.color, width: d.style.width, dash: d.style.dash, extend: d.style.extend },
+                }, { record: false });
+            });
+        }
+    }
+    /** TV-4: bangun daftar input koordinat (time & price per titik) objek terpilih. */
+    syncObjCoords(d) {
+        const el = this.objCoordsEl;
+        if (!el)
+            return;
+        el.innerHTML = '';
+        d.points.forEach((p, i) => {
+            const row = document.createElement('div');
+            row.className = 'obj-coord';
+            const lb = document.createElement('label');
+            lb.textContent = `P${i + 1}`;
+            const inT = document.createElement('input');
+            inT.type = 'number';
+            inT.step = 'any';
+            inT.value = String(Math.round(p.time));
+            inT.title = 'Waktu (unix detik)';
+            inT.addEventListener('change', () => {
+                const v = parseFloat(inT.value);
+                if (Number.isFinite(v)) {
+                    dispatch('drawing.mutate', { id: d.id, apply: (dd) => { dd.points[i].time = Math.round(v); } });
+                }
+                else
+                    inT.value = String(Math.round(p.time));
+            });
+            const inP = document.createElement('input');
+            inP.type = 'number';
+            inP.step = 'any';
+            inP.value = String(p.price);
+            inP.title = 'Harga';
+            inP.addEventListener('change', () => {
+                const v = parseFloat(inP.value);
+                if (Number.isFinite(v)) {
+                    dispatch('drawing.mutate', { id: d.id, apply: (dd) => { dd.points[i].price = v; } });
+                }
+                else
+                    inP.value = String(p.price);
+            });
+            row.append(lb, inT, inP);
+            el.appendChild(row);
+        });
     }
     /** Tampilkan/sembunyikan & isi panel objek sesuai seleksi saat ini. */
     syncObjectPanel() {
@@ -2413,16 +2654,22 @@ export class ChartApp {
         this.syncSegmented(this.objWidthEl, String(d.style.width));
         this.syncSegmented(this.objDashEl, dashKeyOf(d.style.dash));
         if (this.objExtendBlockEl)
-            this.objExtendBlockEl.style.display = d.type === 'trendline' ? '' : 'none';
+            this.objExtendBlockEl.style.display = (d.type === 'trendline' || d.type === 'ray') ? '' : 'none';
         this.syncSegmented(this.objExtendEl, d.style.extend ?? 'none');
         if (this.objLockEl)
             this.objLockEl.checked = d.locked;
+        // TV-4: blok teks hanya untuk tool text; koordinat selalu ditampilkan
+        if (this.objTextBlockEl)
+            this.objTextBlockEl.style.display = d.type === 'text' ? '' : 'none';
+        if (this.objTextEl && d.type === 'text')
+            this.objTextEl.value = d.text ?? '';
+        this.syncObjCoords(d);
     }
     /** Hapus objek terpilih (dipakai tombol panel objek & toolbar & keyboard). */
     deleteSelectedDrawing() {
-        if (!this.drawingStore.selectedId)
+        if (this.drawingStore.selectedIds.length === 0)
             return;
-        dispatch('drawing.remove', { id: this.drawingStore.selectedId });
+        dispatch('drawing.removeMany', { ids: [...this.drawingStore.selectedIds] });
     }
     cycleDrawingColor() {
         const curColor = this.drawingStore.defaultStyle.color.toUpperCase();
@@ -2433,9 +2680,8 @@ export class ChartApp {
         if (this.dtColorDotEl) {
             this.dtColorDotEl.style.backgroundColor = nextColor;
         }
-        // If an object is currently selected, also update its color
-        if (this.drawingStore.selectedId) {
-            const id = this.drawingStore.selectedId;
+        // If objects are currently selected, also update their color
+        for (const id of this.drawingStore.selectedIds) {
             dispatch('drawing.mutate', { id, apply: (d) => { d.style.color = nextColor; } });
         }
     }
@@ -2446,6 +2692,11 @@ export class ChartApp {
             case 'vline': return 'Vertical Line';
             case 'fibonacci': return 'Fibonacci';
             case 'rectangle': return 'Rectangle';
+            case 'ray': return 'Ray';
+            case 'crossline': return 'Cross Line';
+            case 'ellipse': return 'Ellipse';
+            case 'text': return 'Teks';
+            case 'measure': return 'Ukur';
             default: return t;
         }
     }

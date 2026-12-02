@@ -37,6 +37,10 @@ export const state = {
     showLetters: signal(true),
     /** TV-1: Ctrl+Alt+H — sembunyikan semua gambar sekaligus. */
     drawingsHiddenAll: signal(false),
+    /** TV-4: mode magnet default — 'off' | 'weak' (snap ke tick) | 'strong' (snap ke OHLC bar). Ctrl saat drag = strong sementara. */
+    magnetMode: signal('off'),
+    /** TV-4: clipboard internal untuk Ctrl+C / Ctrl+V objek gambar. */
+    clipboard: signal([]),
     settings: signal({ ...DEFAULT_SETTINGS }),
     // TV-2: mode skala harga (mirror dari Viewport, untuk UI menu & tes)
     priceLog: signal(false),

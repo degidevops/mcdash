@@ -10,10 +10,10 @@ Lihat `CLAUDE.md` untuk arsitektur, milestone, dan keputusan teknis.
 ```bash
 cargo test --release          # 87 tests harus passing
 cargo build --release --bin mcdash
-cd web && npm test            # 16 tes unit frontend (kernel signal + registry aksi/undo-redo)
+cd web && npm test            # 36 tes unit frontend (kernel signal + registry aksi/undo-redo + drawing TV-4)
 ```
 
-## Status: M3 — Professional Trading Chart (SELESAI) → M4 aktif (TV-0, TV-1, TV-2, TV-3 SELESAI)
+## Status: M3 — Professional Trading Chart (SELESAI) → M4 aktif (TV-0, TV-1, TV-2, TV-3, TV-4 SELESAI)
 - Halaman `/chart` — full professional trading chart bergaya ATAS/DeepChart
 - Phase 1: Candlestick + Volume + Zoom/Pan + Realtime (✅ Selesai)
 - Phase 2: Crosshair + Multi-TF + Info Box + Y-Drag + Auto-Follow (✅ Selesai)
@@ -25,7 +25,7 @@ cd web && npm test            # 16 tes unit frontend (kernel signal + registry a
 - **M4 — UI/UX ala TradingView** (proposal: `.agents/docs/ui-proposal.md`, fase TV-0..TV-8)
   - **TV-0 ✅ SELESAI (2026-12-02)**: kernel signal (`web/src/chart/kernel/signal.ts`) + `state/chart-state.ts` +
     registry aksi (`actions/`) — semua mutasi state lewat `dispatch()`, undo/redo `Ctrl+Z/Y`
-    (drawing + viewport, gesture terkelompok), tes unit `web/test/` (16 pass). `app.ts` & `panzoom.ts`
+    (drawing + viewport, gesture terkelompok), tes unit `web/test/` (36 pass). `app.ts` & `panzoom.ts`
     dimigrasi: PanZoom kini hanya mengirim `ViewIntent`, tidak memutasi `Viewport` langsung.
   - **TV-1 ✅ SELESAI (2026-12-02)**: reskin shell ala TradingView — token warna dark TV di `chart.html` (:root),
     top bar baru (logo, sumber, grup TF 1m-5m-15m-1h-4h-D, ƒx Indikator, undo/redo/fullscreen/ikon),
@@ -43,5 +43,6 @@ cd web && npm test            # 16 tes unit frontend (kernel signal + registry a
     area chart (reset, hline/vline di kursor, zoom, snapshot, buka panel), objek gambar via `hitTest`
     (properti/clone/kunci/hapus — aksi baru `drawing.clone`), sumbu Y (auto-fit, log/invert/lock/reset price scale),
     sumbu X (go-to-date, `view.resetTimeScale`); aksi UI baru `ui.openPanel`/`ui.snapshot` (record:false); 26 tes pass.
-  - Berikutnya: **TV-4** (sistem drawing lengkap: ray/ellipse/teks/measure, properties dialog, magnet, multi-select) — lihat tabel fase di `.agents/docs/ui-proposal.md` §7).
+  - **TV-4 ✅ SELESAI (2026-12-02)**: drawing lengkap — tipe baru ray/crossline/ellipse/text/measure (`Alt+Y/C/E/X/M`), multi-select `Ctrl+klik`, `Ctrl+drag`=clone, `Ctrl+C/V` salin/tempel, panah=geser objek terpilih, magnet off/weak/strong (Ctrl=strong sementara), `Shift+drag`=constrain 45°, panel objek dengan koordinat editable + teks + preset default per tool (localStorage), dbl-click=properti. 36 tes unit pass.
+  - Berikutnya: **TV-5** (chart style: hollow/bars/line/area) — lihat tabel fase di `.agents/docs/ui-proposal.md` §7).
 - Bahasa respons: **Bahasa Indonesia**
