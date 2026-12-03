@@ -79,9 +79,10 @@ export class CandleRenderer {
         // upper wick + lower wick
         off = quad(this.verts, off, cx - halfWick, top, cx + halfWick, h, col);
         off = quad(this.verts, off, cx - halfWick, l, cx + halfWick, bot, col);
-        if (style === 'hollow' && bull) {
-          // body kosong: outline 4 quad tipis (atas, bawah, kiri, kanan)
-          const t = Math.max(outHW * 2, (top - bot) * 0.02);
+        if (style === 'hollow' && bull && top - bot > outHW * 6) {
+          // body kosong ala TV: outline 4 sisi; ketebalan di-clamp agar tidak
+          // tumpang-tindih saat body tipis/doji (sebelumnya tampak berantakan)
+          const t = Math.min(outHW * 2, (top - bot) / 4, hbX);
           off = quad(this.verts, off, cx - hbX, top - t, cx + hbX, top, col);
           off = quad(this.verts, off, cx - hbX, bot, cx + hbX, bot + t, col);
           off = quad(this.verts, off, cx - hbX, bot, cx - hbX + t, top, col);
